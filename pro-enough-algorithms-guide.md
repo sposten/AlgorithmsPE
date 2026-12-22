@@ -2779,3 +2779,367 @@ That's a small 16-by-12 corner of a city. On the full map, starting from the mid
 4. Correctness bugs and speed bugs both hid behind right-looking output. The oracle caught one kind; the benchmark caught the other.
 
 > **Try It Yourself (10 mins):** (a) Roughly how many connections does the scan read for a 45-minute trip, if about 400,000 departures are spread over 19 hours? (b) A delay changes about 30 connections in the sorted array. What does updating it cost, compared with updating the legs? (c) Suppose you need arrival times from one stop to *all* the others. Which algorithm looks better now, and why?
+
+## Part 5: The Real World
+
+### 35. Useful Lies: Randomness and Approximate Structures
+
+What if you gave up a little certainty? It turns out you can buy an astonishing amount of memory with it.
+
+#### Randomness as a Tool
+
+We've used randomness twice already: a random pivot protects quicksort from bad inputs, and a secret random seed protects hash tables from attackers. In both cases the *answer* is always right and only the running time is up to chance. Those are called **Las Vegas** algorithms. The other kind, **Monte Carlo**, has fixed time and a small, controllable chance of being wrong. If a random check misses a fault with probability at most 1/4, twenty independent checks miss it with probability at most $4^{-20}$, under one in a trillion. That's how cryptography software tests huge numbers for primality.
+
+#### Bloom Filters: "Definitely Not" or "Probably"
+
+A **Bloom filter** is a set that never stores its items. It's a row of bits. To add an item, hash it $k$ ways and turn on those $k$ bits. To check, look at the same bits: if any is off, the item was *definitely never added*. If all are on, it was *probably* added, or else other items happened to light up the same bits.
+
+```python
+import hashlib
+from math import ceil, log
+
+class Bloom:
+    def __init__(self, expected, error):
+        self.m = ceil(-expected * log(error) / log(2) ** 2)      # bits
+        self.k = max(1, round(self.m / expected * log(2)))       # hashes per item
+        self.bits = bytearray(self.m // 8 + 1)
+
+    def _spots(self, item):
+        h = hashlib.blake2b(item.encode(), digest_size=16).digest()
+        a, b = int.from_bytes(h[:8]), int.from_bytes(h[8:]) | 1
+        return ((a + i * b) % self.m for i in range(self.k))     # k hashes from 2
+
+    def add(self, item):
+        for s in self._spots(item):
+            self.bits[s // 8] |= 1 << s % 8
+
+    def __contains__(self, item):
+        return all(self.bits[s // 8] >> s % 8 & 1 for s in self._spots(item))
+
+seen = Bloom(100_000, 0.01)
+for i in range(100_000):
+    seen.add(f"user{i}")
+missed = sum(f"user{i}" not in seen for i in range(100_000))
+false_alarms = sum(f"guest{i}" in seen for i in range(100_000))
+print(f"{len(seen.bits) // 1000} KB, {seen.k} hashes, "
+      f"missed {missed}, false alarms {false_alarms / 100_000:.2%}")
+```
+```text
+119 KB, 7 hashes, missed 0, false alarms 1.03%
+```
+
+About ten bits per item for a 1% error rate, however long the items are. Databases put one in front of each file on disk: "is this key in here?" If it says no, that's a slow disk read avoided. The catch is that you can't remove items (turning off a bit might erase someone else), and if you add far more than you planned for, nearly everything looks present.
+
+![Line chart of false positive rate against bits per item for a Bloom filter, falling in a straight line on a log scale, with measured points sitting on the predicted curve](figures/bloom.svg)
+*Figure 15. Every extra five bits or so per item cuts the false alarms about tenfold. Markers are measured; the line is theory.*
+
+#### HyperLogLog: Counting a Crowd by Its Luckiest Member
+
+How many *different* visitors came today? Exactly answering means remembering all of them. **HyperLogLog** estimates it in a few kilobytes. Flip a coin until you get heads, and remember your longest run of tails. If your best streak is 10, you've probably played about a thousand rounds. Hashes are coin flips: a hash that starts with many zero bits is rare, so the longest run of zeros you've seen hints at how many *distinct* items there were. Repeats don't matter, since the same item gives the same hash.
+
+One streak is a noisy guess, so split the items into many groups, keep a record for each, and average cleverly:
+
+```python
+def hll_estimate(items, p=12):
+    m = 1 << p                                      # number of groups
+    longest = [0] * m
+    for item in items:
+        h = int.from_bytes(hashlib.blake2b(item.encode(), digest_size=8).digest())
+        group, rest = h >> (64 - p), h & ((1 << (64 - p)) - 1)
+        zeros = (64 - p) - rest.bit_length()
+        longest[group] = max(longest[group], zeros + 1)
+    return 0.7213 / (1 + 1.079 / m) * m * m / sum(2.0 ** -r for r in longest)
+
+visits = (f"user{i % 300_000}" for i in range(900_000))    # everyone visits 3 times
+guess = hll_estimate(visits)
+print(f"about {guess:,.0f} distinct, off by {abs(guess - 300_000) / 300_000:.1%}")
+```
+```text
+about 295,042 distinct, off by 1.7%
+```
+
+The typical error is about $1.04/\sqrt{m}$, so 1.6% here, with 4,096 tiny counters. Redis has this built in as `PFADD` and `PFCOUNT`, using at most 12 KB for a typical error of 0.81%. (Our version skips the correction needed for small counts.) Even better, two of these can be merged by taking the larger value in each group, so a hundred servers can count separately and combine.
+
+#### Skip Lists: Balance by Coin Flip
+
+A **skip list** is a sorted linked list with express lanes. Every node is in the bottom lane; flip a coin for each to decide whether it's also in the next lane up, and again for the one above. Searching starts in the fastest lane and drops down when it would overshoot. You get $O(\log n)$ *expected* search, insert and delete, with no rotations at all. Redis uses one for its sorted sets, and the idea is popular for data shared between threads, because inserting changes only a few nearby links.
+
+> **Try It Yourself (8 mins):** (a) A Bloom filter says "no." Can it be wrong? It says "yes." Can it be wrong? (b) How many bits per item do you need for a 0.1% error rate? (Use the formula in the code.) (c) A teammate wants to use a Bloom filter to decide who's banned from a site. What goes wrong, and for whom?
+
+### 36. Too Big for Memory, Too Many Threads
+
+Both of these deserve their own books. Here's enough to recognize them and not get hurt.
+
+#### When the Data Doesn't Fit
+
+If data lives on disk, stop counting steps and start counting **block transfers**. Reading one byte costs about as much as reading several kilobytes, so the winning designs read and write in big sequential chunks.
+
+**External merge sort** is the classic. Read as much as fits in memory, sort it, and write it out as a sorted run. Repeat. Then merge all the runs at once with a heap, holding only a small buffer from each:
+
+```python
+import heapq
+import tempfile
+
+def sort_big_file(lines, chunk_size, out):
+    """Sort lines (each ending in a newline), holding about chunk_size at a time."""
+    runs = []
+    chunk = []
+    def flush():
+        run = tempfile.TemporaryFile("w+")
+        run.writelines(sorted(chunk))
+        run.seek(0)
+        runs.append(run)
+        chunk.clear()
+    for line in lines:
+        chunk.append(line)
+        if len(chunk) == chunk_size:
+            flush()
+    if chunk:
+        flush()
+    out.writelines(heapq.merge(*runs))
+    for run in runs:
+        run.close()
+    return len(runs)
+
+with tempfile.TemporaryFile("w+") as out:
+    lines = (f"{i * 7919 % 10_007:05d}\n" for i in range(10_007))
+    runs = sort_big_file(lines, 1_000, out)
+    out.seek(0)
+    result = out.read().split()
+print(runs, "runs;", result[:3], result == sorted(result), len(result))
+```
+```text
+11 runs; ['00000', '00001', '00002'] True 10007
+```
+
+Sorted runs that get merged later are also the heart of many modern databases. The **log-structured merge tree** (LSM tree) collects writes in memory, flushes them as sorted files, and merges files in the background, with Bloom filters to skip files that can't contain a key. B-trees update in place and favor reads; LSM trees write sequentially and favor writes.
+
+Before you build any of this: `sort` on the command line already does an external sort, SQLite handles more data than most people expect, and a machine with a lot of memory may cost less than your week.
+
+#### When There's More Than One Thread
+
+An operation as innocent as `count += 1` is three steps: read, add, write. Two threads can both read 5 and both write 6. Every structure in this guide breaks in some similar way when two threads change it at once. A rotation half done is a tree with a missing branch.
+
+In order of how often you should choose them:
+
+1. **Don't share.** Give each worker its own data and combine at the end. HyperLogLog's merge is a lovely example.
+2. **Pass messages** through a queue somebody else has already made safe (`queue.Queue` in Python). One thread owns the structure; the rest send requests.
+3. **One lock** around the whole structure. Boring and correct, and often fast enough.
+4. **Several locks:** for example, one per section of a hash table. More speed, and now you can deadlock. If you ever need two locks at once, always take them in the same order.
+5. **Lock-free structures,** built from the processor's atomic compare-and-swap instruction. Use a well-known library's. Writing your own is a specialty.
+
+> [!WARNING]
+> **"But Python has the GIL."** The global interpreter lock makes single operations such as `list.append` safe. It never made *sequences* of them safe: "if the key isn't there, add it" can interleave with another thread. And the free-threaded builds of Python, officially supported since 3.14, don't have that lock at all. Write code that would be right without it.
+
+> **Try It Yourself (6 mins):** (a) You must sort 100 GB with 4 GB of memory. How many runs, roughly? If the merge gives each run an equal buffer, how big is each? (b) Which structure in Hopline would break first if two threads called `plan` at once, and what's the simplest fix? (c) Why is merging 25 runs in one pass better than merging them two at a time?
+
+### 37. Problems Nobody Can Solve Quickly
+
+Some problems look just like the ones you've been solving and are, as far as anyone knows, completely different. Being able to spot them saves you weeks.
+
+- Fewest edges between A and B: easy (BFS). A route that visits *every* stop exactly once: hard.
+- Connect all the cities with the least cable: easy (spanning tree). The shortest round trip through all of them: hard. That's the **traveling salesman problem**, or TSP.
+- Schedule the most meetings in one room: easy (greedy). Fit weighted items exactly into a budget: hard.
+
+#### P, NP and NP-Hard in Plain Words
+
+**P** is the set of yes/no problems you can *solve* in polynomial time. **NP** is the set where, if the answer is yes, someone can show you a proof that you can *check* in polynomial time. Sudoku is the feel of it: filling in the grid is hard, checking a filled grid is easy.
+
+A problem is **NP-hard** if a fast method for it would give you a fast method for *everything* in NP. Problems that are both NP-hard and in NP are **NP-complete**, and thousands of practical ones are known. They stand or fall together. Either all of them have fast algorithms or none do, and nobody has proved which. That's the **P versus NP** question, with a \$1 million prize from the Clay Mathematics Institute still unclaimed. Most experts expect the answer is "none do."
+
+"NP" does *not* stand for "not polynomial." It means *nondeterministic polynomial*, and everything in P is also in NP.
+
+#### Spotting One
+
+Suspect NP-hardness when you must choose a *subset* or an *ordering*, choices interfere with each other globally, and every greedy idea has a counterexample. Then look it up under its classic name: knapsack, bin packing, set cover, graph coloring, job-shop scheduling, satisfiability, TSP. If your problem contains one of those as a special case, stop hunting for the perfect fast algorithm.
+
+#### What to Do About It
+
+"NP-hard" means *no known algorithm is fast on every input*. It doesn't mean give up. Yours may be small, or friendly, or tolerant of "good enough."
+
+1. **Is it small?** Twenty items have about a million subsets. Just try them all.
+2. **Is a number small?** Knapsack's table is quick when the limit is modest.
+3. **Is your case special?** Hard on general graphs, easy on trees, is a common pattern.
+4. **Use a solver.** Modern constraint and integer-programming solvers are astonishing. OR-Tools from Google is free and open source, and its CP-SAT solver handles many real scheduling problems. The largest TSP route proved optimal so far has 85,900 stops.
+5. **Use an approximation with a guarantee,** where one exists.
+6. **Use a heuristic:** start with something reasonable and keep improving it.
+
+Here's number 6 against number 1 on a small round trip. Start greedy (always go to the nearest unvisited stop), then repeatedly reverse any stretch of the route when that makes it shorter. That improvement step is called **2-opt**.
+
+```python
+import random
+from itertools import pairwise, permutations
+from math import dist
+
+def length(tour):
+    return sum(dist(a, b) for a, b in pairwise(tour + tour[:1]))
+
+def nearest_first(points):
+    left, tour = set(points[1:]), [points[0]]
+    while left:
+        tour.append(min(left, key=lambda p: (dist(tour[-1], p), p)))
+        left.remove(tour[-1])
+    return tour
+
+def two_opt(tour):
+    improved = True
+    while improved:
+        improved = False
+        for i in range(1, len(tour) - 1):
+            for j in range(i + 1, len(tour)):
+                new = tour[:i] + tour[i:j + 1][::-1] + tour[j + 1:]
+                if length(new) < length(tour) - 1e-9:
+                    tour, improved = new, True
+    return tour
+
+rng = random.Random(12)
+points = [(rng.randrange(100), rng.randrange(100)) for _ in range(9)]
+greedy = nearest_first(points)
+exact = min(length([points[0], *rest]) for rest in permutations(points[1:]))
+print(f"nearest first {length(greedy):.1f}, with 2-opt {length(two_opt(greedy)):.1f}, "
+      f"best possible {exact:.1f}")
+```
+```text
+nearest first 222.6, with 2-opt 217.8, best possible 217.8
+```
+
+Nine points means 40,320 orders to check. Twenty would mean over $10^{17}$. The heuristic doesn't care.
+
+> **Try It Yourself (8 mins):** (a) Sort these into "known fast" and "NP-hard": fewest coins with small amounts; coloring a map with the fewest colors; the longest route without repeating a stop; matching people to jobs. (b) At a billion orders per second, how long would brute force take for 20 cities with the start fixed? (c) Your boss wants the *optimal* delivery route for 60 stops by tomorrow. What do you say, in two sentences?
+
+### 38. Picking a Structure
+
+Don't start from the structures. Start from the **questions you'll ask, and how often**. Write them down with rough counts: "look up by ID, constantly; insert, sometimes; list in date order, once a day." Then pick what makes the frequent questions cheap.
+
+```mermaid
+flowchart TD
+    A{"What do you ask most?"} -->|"by position"| B["Dynamic array"]
+    A -->|"is it there? what goes with it?"| C["Hash table"]
+    A -->|"next, nearest, range"| D{"Does it change often?"}
+    A -->|"smallest or most urgent"| E["Heap"]
+    A -->|"first in, last in"| F["Deque or stack"]
+    A -->|"starts with..."| G["Sorted array or trie"]
+    A -->|"are these connected?"| H["Union-find or graph search"]
+    D -->|"rarely"| I["Sorted array + binary search"]
+    D -->|"yes"| J["Balanced tree, B-tree, SortedDict"]
+```
+*Figure 16. A starting point, not a law.*
+
+| Structure | Find by key | Insert | Delete | Smallest | In order | Note |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| Dynamic array | $n$ | 1 at end* | $n$ | $n$ | sort first | the default |
+| Sorted array | $\log n$ | $n$ | $n$ | 1 | yes | superb for reading |
+| Hash table | 1 expected | 1 expected* | 1 expected | $n$ | no | the workhorse |
+| Balanced tree | $\log n$ | $\log n$ | $\log n$ | $\log n$ | yes | does everything decently |
+| Binary heap | $n$ | $\log n$ | $\log n$ (top) | 1 | no | only knows the top |
+| Linked list | $n$ | 1 at a known node | 1 at a known node | $n$ | no | needs a handle |
+| Trie | word length | word length | word length | easy | yes | prefixes; memory-hungry |
+
+*(\* = amortized.)*
+
+#### Combine Them
+
+Real designs often pair two structures, each covering the other's weakness. An LRU cache is a dictionary plus a linked list. A leaderboard is a dictionary (player to score) plus a sorted structure (score to player). A set with a fast "give me a random member" is a dictionary (item to position) plus an array. The price is keeping both in step on every change, so put them inside one class and let nobody touch the parts.
+
+#### Defaults That Rarely Embarrass You
+
+- Start with a list and a dictionary. They cover a surprising share of all programs.
+- If the data must outlive the program, or several people need it, use a database.
+- Prefer the standard library to your own version, and your own simple version to a clever package you don't understand.
+- Under about a hundred items, almost anything works. Pick the clearest.
+
+> **Try It Yourself (10 mins):** Pick structures for each. (a) A game's top 100 scores, updated constantly. (b) Undo and redo in an editor. (c) "Has this web address been crawled?" for a billion addresses, where a few wrong skips are acceptable. (d) A parking garage that always assigns the lowest-numbered free spot. (e) A set that supports add, remove and *uniformly random member*, all in constant time. Sketch the code for this one.
+
+### 39. Interviews, Honestly
+
+Algorithm interviews are a strange ritual. They test a real skill (reasoning about code out loud) under unreal conditions (a stranger, a timer, a problem you'll never see at work). You can be a very good engineer and be bad at them, and the reverse. But since many companies still use them, here's how to prepare without letting it eat your life.
+
+#### In the Room
+
+1. **Repeat the problem back and ask about it.** How big is the input? Can it be empty? Duplicates? Is it sorted? The size nearly tells you the intended complexity: 20 items allows $2^n$, a few thousand allows $n^2$, a million means $n \log n$ or better.
+2. **Work a small example by hand,** out loud. You'll often do the algorithm before you've named it.
+3. **State the brute force and its cost.** It proves you understood, and it's a fallback.
+4. **Look for the waste.** What gets recomputed? What gets searched for repeatedly? Would sorting help? Would a dictionary?
+5. **Agree on a plan before you write code.**
+6. **Write plain code with good names.** Say your invariant.
+7. **Test it yourself** on the example, then on empty, single-item, and all-the-same inputs. Finding your own bug counts in your favor.
+
+If you're stuck, say what you're thinking and where it breaks. Silence is the only thing nobody can give you credit for.
+
+#### Clues in the Question
+
+| If you hear… | Try… |
+| :--- | :--- |
+| "sorted," or "smallest X that still works" | binary search |
+| "contiguous," "substring," "at most k" | sliding window, prefix sums |
+| "top k," "k closest," "merge k" | heap |
+| "count," "group," "seen before" | dictionary |
+| "all combinations," "every arrangement" | backtracking |
+| "fewest," "how many ways," "best total" | dynamic programming (check greedy first) |
+| "depends on," "before" | topological sort |
+| "connected," "islands," "groups" | BFS, DFS or union-find |
+| "next greater," "matching" | stack |
+
+#### Practicing Without Burning Out
+
+- **Learn patterns, not problems.** Do three or four problems of one kind, then write one paragraph on what they had in common.
+- **Use a timer to learn, not to suffer.** Try for 25 to 30 minutes. If you're stuck, read the solution, close it, and write it yourself. Come back in a few days and do it from scratch.
+- **Practice talking.** Explain solutions out loud to a friend, or to a chair.
+- **Stop at enough.** A steady hour a day for a month or two beats a panicked marathon.
+
+LeetCode and NeetCode are the usual places to practice interview-style questions. The CSES Problem Set and Codeforces lean toward competitive programming. Advent of Code (12 puzzles each December, since 2025) is the most fun.
+
+#### AI in the Room
+
+The rules are changing and they aren't consistent. Some companies now run interviews where an AI assistant is allowed, or even expected; many others forbid it and treat it as cheating. **Ask the recruiter, in writing, and follow the answer.** Where it's allowed, the skill being judged moves up a level: can you tell whether the generated code is correct, what it costs, and where it breaks? That's Parts 1 and 5 of this guide.
+
+And keep it in proportion. An interview that goes badly is one noisy measurement. You know from Section 2 what to do with those.
+
+> **Try It Yourself (25 mins):** Set a timer and talk out loud. *Given a list of daily temperatures, return, for each day, how many days until a warmer one (0 if never).* Start with the brute force and its cost, then find the waste. (Hint: which earlier days are still waiting for an answer, and what's true about their temperatures?)
+
+### 40. My Algorithm Is Wrong or Slow, Now What?
+
+Don't stare, and don't start changing things at random. First decide which problem you have, because the fixes have nothing in common.
+
+#### It Gives the Wrong Answer
+
+1. **Shrink the input.** Find the smallest case that fails. Let Hypothesis do it, or cut the input in half and see which half still fails. A bug on 4 items is nearly solved; a bug on 40,000 is a mystery novel.
+2. **Do that case by hand,** then compare step by step with what the code does. Print the loop variables, or use `breakpoint()`.
+3. **Check the invariant** with an `assert` inside the loop. The first pass where it fails is where the bug is.
+4. **Walk the edges:** empty; one item; two items; all equal; already sorted; reversed; negative numbers; the target first, last, and missing.
+5. **Question the specification.** What *should* happen for ties, for duplicates, for an empty list? Half of all "wrong answers" are disagreements about the question.
+
+| Symptom | Usual suspect |
+| :--- | :--- |
+| Off by one | `<` or `<=`; `mid` or `mid + 1`; is the end included? |
+| Every saved result is identical, or empty | You stored the working list, not a copy of it |
+| Right the first time, wrong the second | A mutable default argument, or leftover state |
+| Loops forever | Nothing shrinks on some branch; `low = mid` |
+| Keys vanish from a dictionary | A key changed after insertion; `__eq__` without a matching `__hash__` |
+| Right on small inputs, wrong on large | Integer overflow (C, Java), float rounding, or a greedy choice that only usually works |
+| Shortest path isn't shortest | Negative edges; A* guess too high; stale heap entries not skipped |
+| DP is off by a little | First row or column; fill order; item reused because the loop goes up |
+| Changes from run to run | Depends on set order, unseeded randomness, or threads |
+
+#### It's Right but Slow
+
+1. **Measure.** Profile it. The slow part is often not where you'd bet.
+2. **Do the doubling test** (Section 4). Ratio near 2? The algorithm is fine, so work on constants. Near 4 or worse? You have a hidden loop, and no amount of polishing will save you.
+3. **Look for the hidden loop:** `in` on a list, `pop(0)`, `insert(0, …)`, slicing inside a loop, string `+=`, a query per row, sorting inside a loop.
+4. **Look for repeated work.** Cache it, precompute it, or keep it up to date as you go.
+5. **Reach for a better arrangement** (Section 38).
+6. **Only then tune constants:** built-ins instead of Python loops, NumPy for numbers, a flat layout, a compiled language for the innermost loop.
+7. **Check that the answers didn't change,** and measure again.
+
+If memory is the problem, the same list applies: use generators instead of lists, arrays of numbers instead of lists of objects, and stream instead of loading.
+
+> [!TIP]
+> **Stop when it's fast enough.** Decide the target before you start ("under 50 ms for the biggest customer"). Without one, optimization is a hobby. Hopline's version 3 meets any reasonable target for one city. The C version was for learning.
+
+#### Where to Go Next
+
+Pick one of these and build it, with an oracle and a benchmark: a text editor's buffer, a spell checker, a maze generator and solver, a tiny search engine for your own notes, or a file-sync tool that sends only the chunks that changed. You'll use most of this guide without planning to.
+
+That's the real definition of pro enough. Not that you remember how to delete from an AVL tree, but that when something is slow or wrong, you know which question to ask next.
+
+> **Try It Yourself (10 mins):** This function is meant to return the items that appear in both lists, without repeats, in the order of the first. It's slow *and* it has a bug. Find both. `def common(a, b, out=[]): [out.append(x) for x in a if x in b and x not in out]; return out`
