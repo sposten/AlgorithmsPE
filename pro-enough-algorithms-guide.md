@@ -10,7 +10,7 @@ This guide is for students and working programmers who can already write a funct
 
 **How the guide is laid out.** Part 1 is about thinking: cost, honest measurement, and correctness. Part 2 builds the structures: arrays, hash tables, heaps, trees and friends. Part 3 covers the techniques, from binary search to dynamic programming to graphs. Part 4 is the running project: **Hopline**, a trip planner for the made-up city of Port Ellery, with 1,200 stops, about 400,000 departures and 100,000 places to search. It starts correct and slow, and you measure every improvement, including one that made things worse. Part 5 is the real world: probabilistic tricks, data that doesn't fit in memory, problems nobody can solve quickly, how to choose a structure, interviews, and a playbook for when your algorithm is wrong or slow. The appendices are a cheat sheet, a glossary, a reading list and answers to the exercises.
 
-**What was tested.** Every Python listing here was run on Python 3.15, and the output shown is what it printed. Timings came from one Apple M5 Max laptop, taking the best of several runs. Your numbers will differ; the *ratios* and the *shapes* are the point.
+**What was tested.** Every Python listing here was run on Python 3.15, and the output shown is what it printed. Timings came from one Apple M5 Max laptop, taking the best of several runs and, in the benchmark scripts, counting only the program's own CPU time. Your numbers will differ; the *ratios* and the *shapes* are the point.
 
 **Helpful companions:** *The "Pro Enough" Guide to Python* if the language itself is new, *The "Pro Enough" Guide to C* for the memory-layout sections, and *The "Pro Enough" Guide to Discrete Math* for proofs, recurrences and a gentle first look at graphs. None is required.
 
@@ -142,8 +142,8 @@ print(f"set:  {best(lambda: -1 in s) * 1e6:8.3f} us")
 ```
 <!-- timing -->
 ```text
-list:  645.881 us
-set:    0.028 us
+list:  324.167 us
+set:     0.014 us
 ```
 
 Why the *best* and not the average? Because noise only ever adds time. Another program waking up can make your function look slower, but nothing makes it faster than it really is. The minimum is the least contaminated number you have. (When you care about what *users* feel, rather than which code is better, look at the median and the slowest few percent instead. Different question, different statistic.)
@@ -235,9 +235,9 @@ You don't need to derive the big-O of code you've been handed. Double the input 
 <!-- timing -->
 ```text
 count pairs that sum to zero        sorted() on random floats
-   n = 500      4.57 ms                n = 100,000   14.7 ms
-   n = 1,000    18.9 ms   (x4.1)       n = 200,000   32.4 ms   (x2.2)
-   n = 2,000    89.6 ms   (x4.7)       n = 400,000   72.5 ms   (x2.2)
+   n = 500      2.34 ms                n = 100,000   7.66 ms
+   n = 1,000    9.61 ms   (x4.1)       n = 200,000   16.6 ms   (x2.2)
+   n = 2,000    44.6 ms   (x4.6)       n = 400,000   36.0 ms   (x2.2)
 ```
 
 A ratio near 2 means linear or close to it. Near 4 means quadratic. Near 8 means cubic. The slight excess over 2 in the right column is the $\log n$ in $n \log n$, plus bigger data spilling out of the fast parts of memory.
@@ -263,7 +263,7 @@ That last detail is why the shuffled *list* is so much worse than the shuffled *
 - **Friendly inputs.** Random data hides worst cases. Also try sorted, reversed, all-equal, and real data.
 - **Tiny inputs.** If your real $n$ is a million, results at 100 tell you little.
 - **Optimizing what isn't slow.** Profile first. In Python, `python -m cProfile -s cumulative yourscript.py` shows where the time went; the Python guide goes deeper.
-- **A busy machine.** Close things, repeat, keep the best.
+- **A busy machine.** Close things, repeat, keep the best. If you can't get a quiet machine, `time.process_time()` counts only your own program's CPU time, which helps a lot (though it won't see time spent waiting for a disk or a network).
 
 > **Try It Yourself (8 mins):** (a) A function takes 0.8 s, 1.7 s and 3.5 s as $n$ doubles twice. What growth do you suspect? (b) Why does `best(lambda: xs.sort())` lie to you? How would you fix it, and what does the fix now include in the timing? (c) If you have a C compiler, run `make -C code/c && code/c/bin/memory`. What's the ratio between your fastest and slowest line?
 
@@ -496,7 +496,7 @@ On paper it looks great: $O(1)$ insertion anywhere! In practice, three things sp
 2. **The walk is slow.** Figure 2's last bar is a linked list with scattered nodes.
 3. **Overhead.** A pointer or two per item, plus the allocator's bookkeeping. In C, a list of 4-byte integers can easily use four or more times the memory of the array.
 
-So the honest default is: **use a dynamic array until you can name the reason not to.** Even inserting in the middle of a sorted array of a few thousand items is typically quick, because shifting a contiguous block is what hardware does best. (On our test machine, `insort` at the very front of a 100,000-item Python list takes about 50 microseconds.)
+So the honest default is: **use a dynamic array until you can name the reason not to.** Even inserting in the middle of a sorted array of a few thousand items is typically quick, because shifting a contiguous block is what hardware does best. (On our test machine, `insort` at the very front of a 100,000-item Python list takes about 25 microseconds.)
 
 #### Where They Earn Their Keep
 
@@ -566,9 +566,9 @@ In Python, a `list` is a perfectly good stack (`append` and `pop`). It's a terri
 ```text
 take from the front, add to the back
             n     list.pop(0)     deque.popleft()
-        1,000          197 ns             47.6 ns
-      100,000         22.7 us             49.9 ns
-    1,000,000          334 us             48.0 ns
+        1,000         92.4 ns             22.0 ns
+      100,000         11.6 us             23.3 ns
+    1,000,000          117 us             23.6 ns
 ```
 
 `list.pop(0)` shifts everything down. `collections.deque` doesn't. It's the most common accidental quadratic in Python code, and the fix is an import.
@@ -1471,9 +1471,9 @@ Python's sort is guaranteed stable, and so is JavaScript's since ES2019. Java's 
 <!-- timing -->
 ```text
 sorted() on 1,000,000 floats
-   random order      230 ms
-   already sorted     22 ms
-   reversed           24 ms
+   random order      109 ms
+   already sorted     10 ms
+   reversed           12 ms
 ```
 
 Many languages use the same family. The other big family is quicksort-based: C++ libraries use introsort, Go has used pattern-defeating quicksort since 1.19, and Rust replaced both of its sorts with new hybrids in 1.81.
@@ -1507,7 +1507,7 @@ That's $O(n \cdot \text{digits})$. In a compiled language on millions of fixed-w
 #### Do You Need to Sort at All?
 
 - Just the largest or smallest: `max`, `min`. $O(n)$.
-- The top $k$: `heapq.nlargest(k, xs)`. For the top 10 of a million floats, 12 ms against 211 ms for sorting everything.
+- The top $k$: `heapq.nlargest(k, xs)`. For the top 10 of a million floats, 6 ms against 108 ms for sorting everything.
 - The median or the $k$-th item: quickselect (Section 21). $O(n)$ expected.
 - Just grouping equal things: a dictionary. $O(n)$.
 
@@ -2370,10 +2370,10 @@ Two hundred random trips, starting between 6:00 and 22:00:
 
 <!-- timing -->
 ```text
-v0   median 5.24 ms   worst 15.9 ms
+v0   median 4.54 ms   worst 13.0 ms
 ```
 
-Honestly? That's fine for one rider. If this were a class project, you could stop here and nobody would complain. But one Python process handling a trip every 5 milliseconds tops out at about 200 a second, and the morning rush in a city of any size is going to notice. So we have a reason to continue, and a number to beat.
+Honestly? That's fine for one rider. If this were a class project, you could stop here and nobody would complain. But one Python process needing about 5 milliseconds for each trip tops out at about 200 a second, and the morning rush in a city of any size is going to notice. So we have a reason to continue, and a number to beat.
 
 > **Try It Yourself (8 mins):** (a) What is version 0's cost, in terms of stops $V$, legs $L$ and departures per leg $D$? (b) Which two lines will a heap and a binary search replace? (c) Give a tiny two-bus example where the FIFO promise fails and version 0 returns the wrong time.
 
@@ -2426,10 +2426,10 @@ Computing the speed from the data rather than typing in "about 9" is a correctne
 <!-- timing -->
 ```text
 version                 median      worst     stops settled (median)
-v0  list and scan      5.24 ms    15.9 ms
-v1  + heap             1.37 ms    3.58 ms
-v2  + binary search     888 us    2.17 ms       619.5
-v3  + A*                402 us    1.42 ms       327.5
+v0  list and scan      4.54 ms    13.0 ms
+v1  + heap             1.12 ms    2.79 ms
+v2  + binary search     603 us    1.29 ms       619.5
+v3  + A*                362 us    1.13 ms       327.5
 ```
 
 Three observations worth more than the numbers:
@@ -2439,7 +2439,7 @@ Three observations worth more than the numbers:
 - **Each change was safe because it was alone.** The tests ran after each one. If you change three things and the answer goes wrong, you have three suspects.
 
 > [!TIP]
-> **Keep the old versions in the repository** while you're working. They cost nothing, they're your referees, and "it's 13 times faster" is only a fact if you can still run what it's faster than.
+> **Keep the old versions in the repository** while you're working. They cost nothing, they're your referees, and "it's 12 times faster" is only a fact if you can still run what it's faster than.
 
 > **Try It Yourself (10 mins):** (a) A rider wants to *arrive by* 9:00 and leave as late as possible. How would you change the search? (b) Double the top speed in `route_v3`. Is the answer still right? Is it faster or slower? What if you halve it? (c) Why does the A\* version keep both `arr + guess(v)` and `arr` in each heap entry?
 
@@ -2468,18 +2468,18 @@ Someone types "q", "qu", "qui". After each keystroke we want the five most popul
 <!-- timing -->
 ```text
 typed              matches       scan     sorted       trie
-q                    3,344     6.5 ms     455 us       89 ns
-qui                  3,344     5.8 ms     480 us      130 ns
-quiet ot                32     4.7 ms     5.8 us      277 ns
-quiet otter li           1     4.8 ms     1.1 us      421 ns
+q                    3,344     3.6 ms     176 us       57 ns
+qui                  3,344     3.6 ms     175 us       94 ns
+quiet ot                32     3.2 ms     3.7 us      184 ns
+quiet otter li           1     3.1 ms     0.7 us      307 ns
 
 memory for the index                       14 MB      172 MB
-time to build                             276 ms      1.2 s
+time to build                             74 ms     458 ms
 ```
 
 The trie wins every row, by a mile. So we ship the trie?
 
-**Look at the units.** A person can't tell 480 microseconds from 130 nanoseconds. Meanwhile the trie takes twelve times the memory and four times as long to build. The sorted list's only weakness is short prefixes that match thousands of names. But there are very few short prefixes! So answer those in advance and keep them in a dictionary:
+**Look at the units.** A person can't tell 175 microseconds from 94 nanoseconds. Meanwhile the trie takes twelve times the memory and six times as long to build. The sorted list's only weakness is short prefixes that match thousands of names. But there are very few short prefixes! So answer those in advance and keep them in a dictionary:
 
 <!-- from hopline/search.py -->
 ```python
@@ -2488,7 +2488,7 @@ The trie wins every row, by a mile. So we ship the trie?
                 self.ready[prefix] = self._look(prefix)
 ```
 
-Now one- and two-letter prefixes take about 100 nanoseconds too, for a trivial amount of memory. That's what Hopline ships. **The fastest structure isn't automatically the right one.** The right one is the simplest that meets the need with room to spare.
+Now one- and two-letter prefixes take about 70 nanoseconds too, for a trivial amount of memory. That's what Hopline ships. **The fastest structure isn't automatically the right one.** The right one is the simplest that meets the need with room to spare.
 
 #### Fixing Typos
 
@@ -2507,10 +2507,10 @@ def edits(a, b, limit):
             diag, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, diag + (ca != cb))
         if min(row) > limit:
             return limit + 1
-    return row[-1]
+    return min(row[-1], limit + 1)
 ```
 
-It's Section 24's table squeezed into a single row, with an early exit: values along a path never go down, so once a whole row is over the limit, the answer will be too.
+It's Section 24's table squeezed into a single row, with an early exit: values along a path never go down, so once a whole row is over the limit, the answer will be too. The `min` on the last line is there because of Section 6. An earlier version returned `row[-1]`, and the tests passed several times before Hypothesis tried "bb" against "aaaa" with a limit of 2 and got 4 back instead of the promised 3. Random tests are worth rerunning.
 
 ```python
 from hopline.city import make_places
@@ -2529,7 +2529,7 @@ The second line is a lesson. A person sees "quite" and knows that two letters we
 
 #### Nearest Stop
 
-The rider picks a place; which stop is closest? Checking all 1,200 distances takes about 124 microseconds. Instead, drop the stops into square buckets, 400 meters on a side, keyed by `(int(x // 400), int(y // 400))` in a dictionary. Look in the rider's own square, then the ring around it, then the next ring:
+The rider picks a place; which stop is closest? Checking all 1,200 distances takes about 77 microseconds. Instead, drop the stops into square buckets, 400 meters on a side, keyed by `(int(x // 400), int(y // 400))` in a dictionary. Look in the rider's own square, then the ring around it, then the next ring:
 
 <!-- from hopline/search.py -->
 ```python
@@ -2538,7 +2538,7 @@ The rider picks a place; which stop is closest? Checking all 1,200 distances tak
                 break
 ```
 
-About 2 microseconds. The stopping rule is where the bugs live: it's tempting to stop at the first ring that contains a stop, but a point near the edge of its square can have a closer neighbor in the *next* ring. Everything in ring $r$ is at least $r - 1$ cells away, so stop only when the best so far beats that.
+About 1.5 microseconds. The stopping rule is where the bugs live: it's tempting to stop at the first ring that contains a stop, but a point near the edge of its square can have a closer neighbor in the *next* ring. Everything in ring $r$ is at least $r - 1$ cells away, so stop only when the best so far beats that.
 
 This is **spatial hashing**, and games use it constantly for collisions. For unevenly spread points, look up **k-d trees** and **R-trees**.
 
@@ -2593,12 +2593,12 @@ capacity       hit rate
    5,000            40%
   20,000            44%      never full: the rest are first-time requests
 
-20,000 requests, no cache     9.4 s
-20,000 requests, 5,000 slots  5.6 s
-one hit                       0.4 us
+20,000 requests, no cache     9.2 s
+20,000 requests, 5,000 slots  5.5 s
+one hit                       0.3 us
 ```
 
-A hit is about a thousand times faster than a search, yet the total falls by well under half, because **the misses dominate**. If 40% of the work becomes free, you still pay for the other 60%. That's Amdahl's law, and it's why improving a hit rate from 90% to 95% (halving the misses) is worth more than it sounds.
+A hit is more than a thousand times faster than a search, yet the total falls by only about 40%, because **the misses dominate**. If 40% of the work becomes free, you still pay for the other 60%. That's Amdahl's law, and it's why improving a hit rate from 90% to 95% (halving the misses) is worth more than it sounds.
 
 Notice also the shape: from 5,000 slots to 20,000 costs four times the memory for four more points. Plot the hit rate against size before you buy memory.
 
@@ -2688,7 +2688,7 @@ def board(city, stop, now, n=5):
     return list(islice(heapq.merge(*(upcoming(leg, now) for leg in city.legs[stop])), n))
 ```
 
-It takes about 5 microseconds, because nothing beyond the fifth departure is ever computed.
+It takes about 3 microseconds, because nothing beyond the fifth departure is ever computed.
 
 Why is `upcoming` a separate function? An earlier draft put that expression directly inside the loop over legs. Generators are lazy, so by the time each one ran, the loop variable `leg` had moved on, and buses were listed under the wrong line. The times were perfect. Only the comparison against a plain sorted list caught it.
 
@@ -2713,7 +2713,7 @@ Buses can't go back in time. So put *every* departure of the day in one array, s
             walk_from_todo()
 ```
 
-It's simple and elegant, it passes every test, and in Python it's **eight times slower than what we had**: 3.22 ms against 402 µs.
+It's simple and elegant, it passes every test, and in Python it's **eight times slower than what we had**: 2.81 ms against 362 µs.
 
 What went wrong? Nothing. It reads *every* departure in the city during your trip, thousands of them, most on the far side of town. A\* never looks at those. The scan's advantage is that each look is nearly free: consecutive entries in one flat array, just what caches love. But in Python, "one flat array" is a list of pointers to tuples of pointers to integers. The interpreter's overhead buries the benefit.
 
@@ -2735,12 +2735,12 @@ So give it the memory layout it was designed for. `code/c/scan.c` is the same al
 <!-- timing -->
 ```text
 version                          median      worst
-v3  A* in Python                 402 us    1.42 ms
-connection scan in Python       3.22 ms    11.2 ms
-connection scan in C            62.5 us     248 us
+v3  A* in Python                 362 us    1.13 ms
+connection scan in Python       2.81 ms    9.44 ms
+connection scan in C            59.5 us     205 us
 ```
 
-Fifty times faster than its Python twin. To be fair, that isn't a verdict on the *algorithm*: A\* in C would be much faster too. (Our C version also returns only the arrival time, not the route.) The lesson is that an algorithm, a language and a memory layout are one package, and you have to measure the package.
+Nearly fifty times faster than its Python twin. To be fair, that isn't a verdict on the *algorithm*: A\* in C would be much faster too. (Our C version also returns only the arrival time, not the route.) The lesson is that an algorithm, a language and a memory layout are one package, and you have to measure the package.
 
 ![Horizontal bar chart on a log scale of median time per trip for six versions of the router, from version 0 at the top to the C scan at the bottom, each bar labeled with its time](figures/scoreboard.svg)
 

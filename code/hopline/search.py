@@ -73,7 +73,7 @@ def edits(a, b, limit):
             diag, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, diag + (ca != cb))
         if min(row) > limit:
             return limit + 1
-    return row[-1]
+    return min(row[-1], limit + 1)
 
 
 class Speller:

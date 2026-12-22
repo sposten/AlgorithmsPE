@@ -1,25 +1,28 @@
-"""best(f): the fastest of several runs, in seconds per call."""
+"""best(f): the fastest of several runs, in seconds of CPU time per call.
+
+CPU time (process_time) leaves out the time the machine gives to other programs.
+"""
 import gc
-from time import perf_counter
+from time import process_time
 
 
 def best(f, repeat=5, min_time=0.02):
     n = 1
     while True:                                   # enough calls to beat the clock's grain
-        t = perf_counter()
+        t = process_time()
         for _ in range(n):
             f()
-        t = perf_counter() - t
+        t = process_time() - t
         if t >= min_time:
             break
         n *= 2 if t < min_time / 10 else max(2, int(min_time / t) + 1)
     fastest = t / n
     gc.disable()
     for _ in range(repeat - 1):
-        t = perf_counter()
+        t = process_time()
         for _ in range(n):
             f()
-        fastest = min(fastest, (perf_counter() - t) / n)
+        fastest = min(fastest, (process_time() - t) / n)
     gc.enable()
     return fastest
 

@@ -4,7 +4,7 @@ import sys
 import tracemalloc
 from pathlib import Path
 from statistics import median
-from time import perf_counter
+from time import process_time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from hopline.app import Planner
@@ -24,9 +24,9 @@ def per_query(f, queries, rounds=3):
     for q in queries:
         runs = []
         for _ in range(rounds):
-            t = perf_counter()
+            t = process_time()
             f(*q)
-            runs.append(perf_counter() - t)
+            runs.append(process_time() - t)
         times.append(min(runs))
     return f"median {show(median(times)):>8}   worst {show(max(times)):>8}"
 
@@ -39,7 +39,7 @@ rng = random.Random(3)
 trips = [(*rng.sample(range(1200), 2), rng.randrange(6 * 3600, 22 * 3600)) for _ in range(200)]
 
 print("\n== routing, 200 random trips")
-t = perf_counter(); conns = make_connections(city); built = perf_counter() - t
+t = process_time(); conns = make_connections(city); built = process_time() - t
 settled2, settled3 = [], []
 for q in trips:
     route_v2(city, *q); settled2.append(route_v2.settled)
@@ -56,8 +56,8 @@ if LIB.exists():
 print(f"stops settled, median: v2 {median(settled2)}, v3 {median(settled3)}; top speed {speed:.2f} m/s")
 
 print("\n== search")
-t = perf_counter(); index = SortedIndex(places); print("sorted index built in", show(perf_counter() - t))
-t = perf_counter(); trie = Trie(places); print("trie built in", show(perf_counter() - t))
+t = process_time(); index = SortedIndex(places); print("sorted index built in", show(process_time() - t))
+t = process_time(); trie = Trie(places); print("trie built in", show(process_time() - t))
 print(f"{'prefix':12} {'matches':>8} {'scan':>9} {'sorted':>9} {'+short':>9} {'trie':>9}")
 for q in ("q", "qu", "qui", "quiet ot", "quiet otter li"):
     n = sum(p[0].lower().startswith(q) for p in places)
@@ -86,14 +86,14 @@ for size in (100, 1_000, 5_000, 20_000):
         lru.get(a, lambda: 0)
     print(f"capacity {size:6}: hit rate {lru.hits / len(asks):.0%}")
 planner = Planner(city, places)
-t = perf_counter()
+t = process_time()
 for a in asks:
     route_v3(city, *a, speed)
-slow = perf_counter() - t
-t = perf_counter()
+slow = process_time() - t
+t = process_time()
 for a in asks:
     planner.plan(*a)
-fast = perf_counter() - t
+fast = process_time() - t
 hit = asks[-1]
 print(f"no cache {show(slow)}, capacity 5,000 {show(fast)}, one hit {show(best(lambda: planner.plan(*hit)))}")
 

@@ -1,4 +1,4 @@
-"""Section 27: A*, Spanning Trees and Flow (listings from the guide)."""
+"""Section 27: A\*, Spanning Trees and Flow (listings from the guide)."""
 import heapq
 
 def grid_search(grid, start, goal, guess):

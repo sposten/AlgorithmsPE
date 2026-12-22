@@ -25,10 +25,10 @@ plt.rcParams.update({
 })
 
 # Timings from code/bench on an Apple M5 Max (best of several runs).
-MEMORY_NS = [("array, in order", 0.13), ("list, nodes in order", 0.46),
-             ("array, shuffled order", 4.1), ("list, nodes shuffled", 143)]
-ROUTER_US = [("v0 list and scan", 5240), ("v1 + heap", 1370), ("v2 + binary search", 888),
-             ("v3 + A*", 402), ("connection scan, Python", 3220), ("connection scan, C", 62.5)]
+MEMORY_NS = [("array, in order", 0.10), ("list, nodes in order", 0.29),
+             ("array, shuffled order", 3.2), ("list, nodes shuffled", 113)]
+ROUTER_US = [("v0 list and scan", 4540), ("v1 + heap", 1120), ("v2 + binary search", 603),
+             ("v3 + A*", 362), ("connection scan, Python", 2810), ("connection scan, C", 59.5)]
 
 
 def save(fig, name):
@@ -41,7 +41,7 @@ def memory_order():
     for i, (name, ns) in enumerate(MEMORY_NS):
         ax.barh(i, ns, left=0, color="white" if "list" in name else BLUE, edgecolor=BLUE,
                 hatch="//" if "list" in name else "", height=0.6)
-        ax.text(ns * 1.2, i, f"{ns:g} ns", va="center")
+        ax.text(ns * 1.2, i, f"{ns:.2g} ns" if ns < 100 else f"{ns:g} ns", va="center")
     ax.set_yticks(range(4), [n for n, _ in MEMORY_NS])
     ax.invert_yaxis()
     ax.set_xscale("log")
