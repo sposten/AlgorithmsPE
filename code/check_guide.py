@@ -7,7 +7,8 @@
 Listings in one section share a namespace, in order. A ```text block right after a
 ```python block must match what the listing printed. Put <!-- timing --> before an
 output block that depends on the machine, and <!-- skip --> before a listing that isn't
-meant to run. --extract writes code/sections/sNN.py; --fill pastes in the real output.
+meant to run. <!-- from hopline/route.py --> marks an excerpt that must match that file
+(a line `# ...` skips over part of it). --extract writes code/sections/sNN.py; --fill pastes in the real output.
 """
 import contextlib
 import io
@@ -19,7 +20,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 GUIDE = HERE.parent / "pro-enough-algorithms-guide.md"
 sys.path.insert(0, str(HERE))
-BLOCK = re.compile(r"(<!-- (?:timing|skip) -->\n)?^((?:> )?)```(\w+)\n(.*?)^(?:> )?```$",
+BLOCK = re.compile(r"(<!-- (?:timing|skip|from \S+) -->\n)?^((?:> )?)```(\w+)\n(.*?)^(?:> )?```$",
                    re.S | re.M)
 
 
@@ -40,7 +41,14 @@ def main():
                 code = re.sub(r"^> ?", "", code, flags=re.M)
             close = part[end:b.start()].strip() == ""
             end = b.end()
-            if lang == "python" and "skip" not in mark:
+            if "<!-- from " in mark:                  # an excerpt: must match the real file
+                source = (HERE / mark.split()[2]).read_text()
+                for piece in re.split(r"^ *(?:#|/\*) \.\.\.(?: \*/)?\n", code, flags=re.M):
+                    if piece.strip() not in source:
+                        bad += 1
+                        print(f"STALE section {sec}: not in {mark.split()[2]}\n{piece}")
+                printed = None
+            elif lang == "python" and "skip" not in mark:
                 kept.append(code)
                 out = io.StringIO()
                 try:
