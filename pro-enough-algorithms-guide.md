@@ -1,0 +1,2197 @@
+# The "Pro Enough" Guide to Algorithms & Data Structures
+
+**By Sam Posten, ProEnough LLC** · [proenough.com](https://proenough.com) · Edition 1.0 (December 2026) · Free under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+
+Welcome! Algorithms have an image problem. They show up as a scary course, then as a scary interview, and then you get a job and somebody tells you that you'll never use them. All three are misleading. You use algorithms every time you sort a list, look something up in a dictionary or wait for a page that should have been instant. The only question is whether you can see them.
+
+This guide is for students and working programmers who can already write a function and a loop in Python. You don't need a math degree. You do need some patience for tracing small examples by hand, because that's where this subject actually gets learned.
+
+**Pro enough here means** four things: you can look at a problem and name two or three structures that might fit; you can estimate whether an approach will survive real data before you write it; you can argue that your code is correct and then test the argument; and when something is slow, you measure first and fix the right thing. It does not mean reciting a red-black tree deletion from memory. Almost nobody who ships software can, and they're fine.
+
+**How the guide is laid out.** Part 1 is about thinking: cost, honest measurement, and correctness. Part 2 builds the structures: arrays, hash tables, heaps, trees and friends. Part 3 covers the techniques, from binary search to dynamic programming to graphs. Part 4 is the running project: **Hopline**, a trip planner for the made-up city of Port Ellery, with 1,200 stops, about 400,000 departures and 100,000 places to search. It starts correct and slow, and you measure every improvement, including one that made things worse. Part 5 is the real world: probabilistic tricks, data that doesn't fit in memory, problems nobody can solve quickly, how to choose a structure, interviews, and a playbook for when your algorithm is wrong or slow. The appendices are a cheat sheet, a glossary, a reading list and answers to the exercises.
+
+**What was tested.** Every Python listing here was run on Python 3.15, and the output shown is what it printed. Timings came from one Apple M5 Max laptop, taking the best of several runs. Your numbers will differ; the *ratios* and the *shapes* are the point.
+
+**Helpful companions:** *The "Pro Enough" Guide to Python* if the language itself is new, *The "Pro Enough" Guide to C* for the memory-layout sections, and *The "Pro Enough" Guide to Discrete Math* for proofs, recurrences and a gentle first look at graphs. None is required.
+
+*Last updated: December 2026. The ideas here are decades old and stable. Library internals, language versions and interview fashions move, so double-check those.*
+
+---
+
+## Part 1: Thinking in Algorithms
+
+<style>p:has(> img:only-child) { break-after: avoid; } .mermaid-figure:has(+ p > em:first-child) { break-after: avoid; }</style>
+
+### 1. What an Algorithm Is (And the 90-Second History Lesson)
+
+An **algorithm** is a finite recipe that turns inputs into outputs, spelled out precisely enough that no step needs judgment. A **data structure** is a way of arranging data so that certain questions become cheap to answer. They come as a pair. A phone book is only useful because it's sorted; the sorting is the structure, and flipping to the middle is the algorithm.
+
+That pairing is the most practical idea in the whole subject: **you rarely make an algorithm fast by typing cleverer loops. You make it fast by arranging the data so the loop isn't needed.**
+
+#### The Same Question, Three Ways
+
+"Does this list contain a duplicate?" Here are three correct answers.
+
+```python
+def dup_pairs(xs):                    # compare everyone with everyone
+    return any(xs[i] == xs[j]
+               for i in range(len(xs)) for j in range(i + 1, len(xs)))
+
+def dup_sorted(xs):                   # arrange the data so duplicates are neighbors
+    ys = sorted(xs)
+    return any(a == b for a, b in zip(ys, ys[1:]))
+
+def dup_set(xs):                      # arrange the data so "seen it?" is one step
+    seen = set()
+    for x in xs:
+        if x in seen:
+            return True
+        seen.add(x)
+    return False
+
+for f in (dup_pairs, dup_sorted, dup_set):
+    print(f.__name__, f([4, 1, 3, 1]), f([4, 1, 3, 2]))
+```
+```text
+dup_pairs True False
+dup_sorted True False
+dup_set True False
+```
+
+With a million distinct items, the first one does about 500 billion comparisons. The third does a million lookups. Same question, same answers, and the difference between "finished before you blinked" and "still running next week."
+
+Notice also what the fast ones *spend*. `dup_sorted` makes a sorted copy; `dup_set` builds a set. Both use extra memory to save time. That trade is everywhere in this guide.
+
+#### The 90-Second Origin Story
+
+1. **Around 300 BC:** Euclid writes down a method for finding the greatest common divisor of two numbers. It's still taught, and still used, making it one of the oldest algorithms in daily service.
+2. **Around 825:** the scholar Muhammad ibn Musa al-Khwarizmi writes about calculating with Indian numerals. The Latin form of his name gives us the word "algorithm."
+3. **1945:** John von Neumann works out merge sort for a computer that hasn't been built yet. In 1953, IBM's Hans Peter Luhn suggests in an internal memo that you could speed up searching by computing *where* to put things: hashing.
+4. **1956–1962, the golden stretch:** shortest paths (Dijkstra, Bellman, Ford), spanning trees (Kruskal, Prim), quicksort (Hoare), and the first self-balancing tree (Adelson-Velsky and Landis). You'll meet every one of these.
+5. **1968:** Donald Knuth publishes the first volume of *The Art of Computer Programming* and gives the field its habit of counting steps carefully.
+6. **1971–72:** Stephen Cook and Richard Karp show that a large family of practical problems are all secretly equally hard, and that nobody knows a fast method for any of them. More than fifty years later, we still don't (Section 37).
+
+It isn't a finished subject, either. A 2025 paper by Ran Duan and colleagues beat Dijkstra's algorithm in theory on sparse directed graphs, a bound many people had assumed couldn't be broken, and won a best-paper award for it. (In practice, you'll keep using Dijkstra.)
+
+#### The Loop You'll Use All Guide Long
+
+```mermaid
+flowchart LR
+    A["State the problem: inputs, outputs, limits"] --> B["Write the simple, slow, correct version"]
+    B --> C["Estimate: will it survive real sizes?"]
+    C -->|"yes"| D["Ship it"]
+    C -->|"no"| E["Rearrange the data or skip repeated work"]
+    E --> F["Test against the slow version"]
+    F --> G["Measure"]
+    G --> C
+```
+*Figure 1. The working loop. The slow version isn't a waste of time: it becomes the referee for the fast one.*
+
+> **Try It Yourself (5 mins):** (a) How many pairs does `dup_pairs` compare for a list of $n$ distinct items? Check your formula for $n = 4$ by hand. (b) Which of the three functions still works if the items can be compared for equality but can't be hashed or ordered? (c) Euclid's method is "replace $(a, b)$ with $(b, a \bmod b)$ until $b$ is 0." Run it by hand on 252 and 105.
+
+### 2. Your Lab: Python, a Timer and a Little C
+
+You need surprisingly little to study algorithms properly: a language you can think in, a way to time things, and a way to check answers.
+
+**Python** is the main language, because it reads like pseudocode. If you use `uv` (the Python guide covers it), you can run everything here without installing anything permanently:
+
+```bash
+uv run --no-project --python 3.15 --with hypothesis --with sortedcontainers python
+```
+
+Python hides memory from you, though, and memory is half the story of performance. So a few sections use small **C** programs to show what the machine is really doing. You need a C compiler (`cc --version` to check) only if you want to run those.
+
+The repository for this guide has everything ready to run:
+
+| Folder | What's in it |
+| :--- | :--- |
+| `code/hopline/` | The Part 4 trip planner |
+| `code/tests/` | Its tests: every fast version against a slow one |
+| `code/bench/` | The scripts behind every timing in the guide |
+| `code/c/` | The C programs, with a `Makefile` |
+| `code/sections/` | The listings from each section as plain `.py` files |
+
+#### A Tiny Benchmark Helper
+
+Timing one call of a fast function mostly measures the clock. This helper repeats the call until the clock has something to measure, then keeps the best of five rounds:
+
+```python
+from time import perf_counter
+
+def best(f, repeat=5, min_time=0.02):
+    """Fastest observed time for one call of f(), in seconds."""
+    n = 1
+    while True:
+        t = perf_counter()
+        for _ in range(n):
+            f()
+        t = perf_counter() - t
+        if t >= min_time:
+            break
+        n *= 2
+    fastest = t / n
+    for _ in range(repeat - 1):
+        t = perf_counter()
+        for _ in range(n):
+            f()
+        fastest = min(fastest, (perf_counter() - t) / n)
+    return fastest
+
+xs = list(range(100_000))
+s = set(xs)
+print(f"list: {best(lambda: -1 in xs) * 1e6:8.3f} us")
+print(f"set:  {best(lambda: -1 in s) * 1e6:8.3f} us")
+```
+<!-- timing -->
+```text
+list:  645.881 us
+set:    0.028 us
+```
+
+Why the *best* and not the average? Because noise only ever adds time. Another program waking up can make your function look slower, but nothing makes it faster than it really is. The minimum is the least contaminated number you have. (When you care about what *users* feel, rather than which code is better, look at the median and the slowest few percent instead. Different question, different statistic.)
+
+Python also ships `python -m timeit`, which does the same job from the command line.
+
+> **Try It Yourself (5 mins):** Run the helper on `-1 in xs` for lists of 10, 1,000 and 100,000 items, and on sets of the same sizes. Which column grows? Then time `0 in xs` for the big list. Why is it so different from `-1 in xs`?
+
+### 3. Big-O: How Cost Grows
+
+Big-O answers one question: **when the input gets bigger, how much worse does this get?** It ignores your computer's speed and the constant factors, and keeps only the shape. *The "Pro Enough" Guide to Discrete Math* has the formal definitions; here's the working version.
+
+Count the basic steps as a function of the input size $n$, keep the fastest-growing term, and drop its coefficient. If a function does $3n^2 + 10n + 5$ steps, it's $O(n^2)$. At $n = 1{,}000$ the $3n^2$ term is 3,000,000 and everything else is about 10,000, so the leading term is the story.
+
+| Growth | Name | Double the input and the time… | Feels like |
+| :--- | :--- | :--- | :--- |
+| $O(1)$ | constant | stays put | array index, dict lookup |
+| $O(\log n)$ | logarithmic | grows by one small step | binary search |
+| $O(n)$ | linear | doubles | reading everything once |
+| $O(n \log n)$ | linearithmic | slightly more than doubles | a good sort |
+| $O(n^2)$ | quadratic | quadruples | every pair |
+| $O(2^n)$ | exponential | gets *squared* | every subset |
+
+#### Reading Cost Off the Code
+
+Four rules cover most of what you'll read:
+
+- **One after another: add,** and the bigger one wins.
+- **One inside another: multiply.** Watch for hidden inner loops: `x in some_list`, `some_list.insert(0, x)`, slicing, and string `+=` can all walk the whole thing.
+- **Cut in half each time: $\log n$.** A million halves down to one in 20 steps, a billion in 30.
+- **Recursion: draw the tree.** Work per level times number of levels.
+
+Here's the hidden-loop trap, counted rather than timed:
+
+```python
+class Counted(int):
+    checks = 0
+    def __eq__(self, other):
+        Counted.checks += 1
+        return int(self) == int(other)
+    __hash__ = int.__hash__
+
+def unique_slow(xs):
+    out = []
+    for x in xs:
+        if x not in out:              # looks like one step; it's a loop
+            out.append(x)
+    return out
+
+for n in (100, 200, 400):
+    Counted.checks = 0
+    unique_slow([Counted(i) for i in range(n)])
+    print(n, Counted.checks)
+```
+```text
+100 4950
+200 19900
+400 79800
+```
+
+One visible loop, but doubling $n$ quadruples the comparisons: 4,950 is exactly $100 \cdot 99 / 2$. That's $O(n^2)$ hiding inside a two-word expression.
+
+#### Best, Worst, Average, Amortized
+
+The same code can have several honest answers:
+
+- **Worst case:** the guarantee. Use it when an attacker or a deadline is involved.
+- **Average (expected) case:** over typical or randomized inputs. Hash tables live here.
+- **Amortized:** the average over a *sequence* of operations, where rare expensive ones are paid for by many cheap ones. It isn't luck; it's bookkeeping. Section 7 shows it with real numbers.
+- **Space:** memory counts too. "Fast" that needs 200 GB isn't.
+
+#### What Big-O Leaves Out
+
+Big-O tells you who wins *eventually*. It doesn't say when eventually starts. An $O(n)$ scan of ten items routinely beats an $O(1)$ hash lookup in a compiled language, because scanning ten neighbors in memory is nearly free. Constants, memory layout and the actual size of your $n$ all matter. Which brings us to measuring.
+
+> [!TIP]
+> **Estimate before you code.** Figure on very roughly 10 to 50 million simple steps per second in plain Python, and somewhere around a billion in C. Plug your real $n$ into your big-O. If $n^2$ is $10^{10}$, you already know the answer: several minutes to a quarter of an hour in Python. Go find a better idea first.
+
+> **Try It Yourself (8 mins):** Give the big-O of each. (a) `for x in xs: for y in ys: ...` with lengths $n$ and $m$. (b) `while n > 1: n //= 2`. (c) `for i in range(n): s = s + "x"`, assuming each `+` copies the string. (d) `sorted(xs)[0]`, and a better way to get the same value. (e) A function takes 2 seconds at $n = 10{,}000$ and is $O(n^2)$. Roughly how long at $n = 50{,}000$?
+
+### 4. Measuring Honestly
+
+Theory narrows the choices. Measurement decides. Most bad performance work comes from skipping one of the two.
+
+#### The Doubling Test
+
+You don't need to derive the big-O of code you've been handed. Double the input and look at the ratio:
+
+<!-- timing -->
+```text
+count pairs that sum to zero        sorted() on random floats
+   n = 500      4.57 ms                n = 100,000   14.7 ms
+   n = 1,000    18.9 ms   (x4.1)       n = 200,000   32.4 ms   (x2.2)
+   n = 2,000    89.6 ms   (x4.7)       n = 400,000   72.5 ms   (x2.2)
+```
+
+A ratio near 2 means linear or close to it. Near 4 means quadratic. Near 8 means cubic. The slight excess over 2 in the right column is the $\log n$ in $n \log n$, plus bigger data spilling out of the fast parts of memory.
+
+#### The Machine Has Opinions: Cache
+
+Here's the experiment that changes how people think about data structures. `code/c/memory.c` adds up the same 16.8 million numbers four ways. Every version is $O(n)$ and does the same additions. Only the *order in memory* changes:
+
+![Bar chart of nanoseconds per item for four ways to sum the same numbers: array in order is fastest, linked list with shuffled nodes is slowest by a factor of about a thousand](figures/memory_order.svg)
+*Figure 2. Same additions, same big-O, about a thousandfold spread. Best of five runs on an M5 Max; the scale is logarithmic.*
+
+The reason is **cache**. Main memory is slow and far away, so the processor keeps recently used data in small, fast memories nearby. Data moves in chunks called **cache lines** (128 bytes on this Mac, 64 on most PCs). Walk through an array in order and each trip to memory brings the next several items along for free; the hardware also notices the pattern and fetches ahead. Follow pointers to random places and nearly every step is a fresh trip, and the processor can't even start the next one until the current pointer arrives.
+
+That last detail is why the shuffled *list* is so much worse than the shuffled *array*: in the array case the processor can see many upcoming indexes and fetch several at once. In the list, each address is hidden inside the previous node.
+
+**The lesson to keep:** among structures with similar big-O, prefer the one whose data sits side by side.
+
+#### Ways to Fool Yourself
+
+- **Timing the setup.** Build the input outside the timed region.
+- **Letting the test change the input.** Sorting a list in place, then timing the sort again, times sorting sorted data.
+- **Friendly inputs.** Random data hides worst cases. Also try sorted, reversed, all-equal, and real data.
+- **Tiny inputs.** If your real $n$ is a million, results at 100 tell you little.
+- **Optimizing what isn't slow.** Profile first. In Python, `python -m cProfile -s cumulative yourscript.py` shows where the time went; the Python guide goes deeper.
+- **A busy machine.** Close things, repeat, keep the best.
+
+> **Try It Yourself (8 mins):** (a) A function takes 0.8 s, 1.7 s and 3.5 s as $n$ doubles twice. What growth do you suspect? (b) Why does `best(lambda: xs.sort())` lie to you? How would you fix it, and what does the fix now include in the timing? (c) If you have a C compiler, run `make -C code/c && code/c/bin/memory`. What's the ratio between your fastest and slowest line?
+
+### 5. Invariants: Knowing It's Right
+
+Testing shows that code worked on the inputs you tried. An **invariant** is how you know it works on the rest. It's a statement that's true every time the loop comes around, and it turns "I think this works" into an argument.
+
+You need three things:
+
+1. **It starts true,** before the first pass.
+2. **Each pass keeps it true.**
+3. **When the loop stops, it gives you the answer.** And you have to show it *does* stop: some quantity shrinks every time and can't go below zero.
+
+If you've met proof by induction, this is that, wearing work clothes.
+
+#### A Worked Example: Partition in One Pass
+
+Rearrange a list so that everything less than a pivot comes first, then everything equal, then everything greater. One pass, no extra list. (Dijkstra posed it as sorting a flag with three stripes.)
+
+The invariant is a picture. At every moment the list is four zones:
+
+```text
+ 0          low          i           high         n
+ |  < pivot  |  = pivot  |  unknown  |  > pivot   |
+```
+
+Now the code nearly writes itself. Look at the first unknown item and move it to its zone:
+
+```python
+def partition3(xs, pivot):
+    low, i, high = 0, 0, len(xs)
+    while i < high:                              # the unknown zone isn't empty
+        if xs[i] < pivot:
+            xs[low], xs[i] = xs[i], xs[low]
+            low += 1
+            i += 1
+        elif xs[i] > pivot:
+            high -= 1
+            xs[i], xs[high] = xs[high], xs[i]    # don't advance i: what came back is unknown
+        else:
+            i += 1
+    return low, high
+
+xs = [5, 9, 1, 5, 7, 2, 5, 8]
+print(partition3(xs, 5), xs)
+```
+```text
+(2, 5) [1, 2, 5, 5, 5, 7, 8, 9]
+```
+
+- **Starts true:** all the zones are empty except "unknown," which is everything.
+- **Stays true:** check each branch against the picture. In the `<` branch, `xs[low]` is the first of the "equal" zone (or the item itself), so the swap grows the first zone and slides the second along by one. In the `>` branch, the item that arrives from `high` hasn't been examined, so `i` must stay. That comment marks the bug nearly everyone writes first.
+- **Stops, and is useful when it does:** every pass shrinks `high - i` by exactly one. When it reaches zero there's no unknown zone left.
+
+#### Put It in the Code
+
+You can make Python check an invariant while you're developing:
+
+```python
+def zones_ok(xs, pivot, low, i, high):
+    return (all(x < pivot for x in xs[:low]) and
+            all(x == pivot for x in xs[low:i]) and
+            all(x > pivot for x in xs[high:]))
+```
+
+Drop `assert zones_ok(xs, pivot, low, i, high)` at the top of the loop, run a few hundred random inputs, then take it out, since it makes each pass $O(n)$. If you do nothing else from this section, write the invariant as a one-line comment above any loop you had to think about. Your reviewers will thank you, and one of them will be you.
+
+> **Try It Yourself (8 mins):** (a) State an invariant for the loop `m = xs[0]; for x in xs[1:]: m = max(m, x)`. (b) In `partition3`, change the `>` branch so that it also does `i += 1`. Find a three-item list that breaks it with pivot 5. (c) Euclid's algorithm keeps one thing the same on every pass. What? Why does it stop?
+
+### 6. Testing Against the Slow Version
+
+The best test for a fast algorithm is a slow one. The slow version is short, obvious and hopeless on big data, which is fine, because bugs nearly always show up on tiny inputs. Generate thousands of small random cases and demand that the two agree.
+
+This is called **differential testing**, and the slow version is the **oracle**. Pair it with a **property-based testing** library and you get something better than random testing: when a case fails, the library shrinks it to the smallest example that still fails.
+
+Python's library for this is **Hypothesis**. Here's a plausible attempt at "the largest total you can get from a run of neighbors in a list," with a bug in it:
+
+```python
+from hypothesis import find, strategies as st
+
+def best_run_slow(xs):                       # the oracle: try every run
+    return max(sum(xs[i:j]) for i in range(len(xs))
+               for j in range(i + 1, len(xs) + 1))
+
+def best_run(xs):                            # one pass, and subtly wrong
+    best = here = 0
+    for x in xs:
+        here = max(0, here + x)
+        best = max(best, here)
+    return best
+
+print(best_run([3, -5, 4, -1, 2]), best_run_slow([3, -5, 4, -1, 2]))
+lists = st.lists(st.integers(), min_size=1)
+print(find(lists, lambda xs: best_run(xs) != best_run_slow(xs)))
+```
+```text
+5 5
+[-1]
+```
+
+Our hand-picked example passed. The machine needed a moment to answer: *what about a list where everything is negative?* The fast version says 0, as if an empty run were allowed. The slow version says $-1$. Neither is "wrong" until you decide what the problem actually is, and that's the real gift: the tool found a hole in the **specification**, not just the code.
+
+If a run must have at least one item, the fix is:
+
+```python
+def best_run_fixed(xs):                      # known as Kadane's algorithm
+    best = here = xs[0]
+    for x in xs[1:]:
+        here = max(x, here + x)              # best run that ends exactly here
+        best = max(best, here)
+    return best
+```
+
+In a real test suite you'd use `@given` and let `pytest` run it:
+
+```python
+from hypothesis import given
+
+@given(lists)
+def test_best_run(xs):
+    assert best_run_fixed(xs) == best_run_slow(xs)
+
+test_best_run()                              # silence means a hundred cases agreed
+```
+
+#### When There's No Oracle
+
+Sometimes even the slow version is hard to write. Check **properties** instead:
+
+- **Round trips:** decompress(compress(x)) equals x.
+- **Shape of the answer:** a sort's output is in order *and* is a rearrangement of the input. (Check both. A "sort" that returns `[]` is always in order.)
+- **The answer checks out:** the route returned really does connect A to B, and really does take the time it claims.
+- **Doing it twice changes nothing:** sorting a sorted list, removing duplicates twice.
+- **Different order, same result:** insert the same keys shuffled and a set should end up equal.
+
+> [!TIP]
+> **Keep values small on purpose.** Lists of random 64-bit integers almost never contain duplicates, so they never test your duplicate handling. `st.integers(0, 5)` finds bugs that huge ranges miss.
+
+> **Try It Yourself (10 mins):** (a) Write two properties that together fully pin down "returns the $k$ smallest items of a list, sorted." (b) Use `find` to get the smallest list where Section 5's broken `partition3` (with the extra `i += 1`) leaves a small item to the right of a big one. (c) Trace `best_run_fixed` on `[2, -3, 4, -1, 2, -5, 3]`, writing down `here` and `best` at each step.
+
+## Part 2: The Structures
+
+### 7. Arrays and Dynamic Arrays
+
+The array is the structure everything else gets compared to, and it wins more often than people expect. An **array** is a block of memory holding equal-sized slots side by side. To find slot $i$, the machine computes `start + i * slot_size`. One multiply, one add, done: that's why indexing is $O(1)$ no matter how long the array is.
+
+The price is rigidity. The slots must be contiguous, so inserting at the front means shifting everything over, and growing past the end means finding a bigger block and copying.
+
+#### How a List Grows for Free (Almost)
+
+Python's `list`, C++'s `vector`, Java's `ArrayList` and Rust's `Vec` are all **dynamic arrays**: an array with some spare room at the end. Append into the spare room and it's one step. When the room runs out, allocate a bigger block, copy everything, and carry on.
+
+How much bigger? Here's a dynamic array that counts its own copying, so you can compare "add ten slots each time" with "double it":
+
+```python
+class DynArray:
+    def __init__(self, grow):
+        self.grow, self.slots, self.size, self.copies = grow, [None], 0, 0
+
+    def append(self, x):
+        if self.size == len(self.slots):
+            bigger = [None] * self.grow(len(self.slots))
+            for i in range(self.size):
+                bigger[i] = self.slots[i]
+            self.copies += self.size
+            self.slots = bigger
+        self.slots[self.size] = x
+        self.size += 1
+
+for n in (1_000, 2_000, 4_000):
+    plus10, double = DynArray(lambda c: c + 10), DynArray(lambda c: 2 * c)
+    for i in range(n):
+        plus10.append(i)
+        double.append(i)
+    print(f"n={n}: +10 slots {plus10.copies:7} copies   doubling {double.copies:5} copies")
+```
+```text
+n=1000: +10 slots   49600 copies   doubling  1023 copies
+n=2000: +10 slots  199200 copies   doubling  2047 copies
+n=4000: +10 slots  798400 copies   doubling  4095 copies
+```
+
+Adding a fixed amount gives quadratic copying: double $n$, quadruple the work. Doubling keeps the total below $2n$, forever.
+
+**Why doubling works.** The copies happen at sizes 1, 2, 4, 8, and so on up to less than $n$. Each term is more than all the earlier ones combined, so the sum is under $2n$. Spread over $n$ appends, that's fewer than two copies each. Any single append might be slow; a run of them can't be. That's what $O(1)$ **amortized** means: a guarantee about the total, with no luck involved.
+
+A nice way to see it is prepayment. Charge every append three coins: one to write itself, and two saved. By the time the array is full, the half that arrived since the last growth has saved enough coins to move everybody.
+
+![Two step plots of total copies against number of appends: adding ten slots at a time curves upward steeply while doubling stays below the line 2n](figures/growth.svg)
+*Figure 3. Total copying as a list grows. Fixed-size growth curves away; doubling stays under $2n$.*
+
+The factor doesn't have to be 2. Any constant factor above 1 gives the same guarantee, with a different balance of wasted room and copying. CPython grows by roughly an eighth, which wastes less memory.
+
+#### What Costs What
+
+| Operation on a list of $n$ | Cost | Why |
+| :--- | :--- | :--- |
+| `xs[i]`, `xs[i] = v`, `len(xs)` | $O(1)$ | arithmetic |
+| `xs.append(v)`, `xs.pop()` | $O(1)$ amortized | spare room at the end |
+| `xs.insert(0, v)`, `xs.pop(0)`, `del xs[0]` | $O(n)$ | shift everything |
+| `v in xs`, `xs.index(v)`, `min(xs)` | $O(n)$ | look at everything |
+| `xs[a:b]` | $O(b - a)$ | slices copy |
+| `xs += ys` | $O(\text{len(ys)})$ amortized | append them all |
+
+Two tricks worth knowing. If order doesn't matter, you can delete from the middle in $O(1)$: move the last item into the hole, then pop the end. And if you're filtering, build a new list rather than deleting one at a time, which is quadratic.
+
+#### Lists of Pointers vs. Real Arrays
+
+A Python list is an array of *references*; the objects live elsewhere. That's flexible, and it costs memory and cache misses. When you have a million plain numbers, `array.array` or NumPy stores the numbers themselves, side by side. Same big-O, far less memory, and with NumPy's compiled loops, often dozens of times faster.
+
+> **Try It Yourself (8 mins):** (a) With capacity starting at 1 and doubling, how many total copies happen while appending 10 items? Check with `DynArray`. (b) What goes wrong if an array *shrinks* to half as soon as it's half empty? Describe a sequence of appends and pops that makes every step expensive, and a rule that fixes it. (c) Write `remove_unordered(xs, i)` that runs in $O(1)$.
+
+### 8. Linked Lists (And Why They Usually Lose)
+
+A **linked list** gives up the block. Each item lives in its own **node**, holding a value and a pointer to the next node. Inserting is just redirecting a pointer or two, so nothing has to shift.
+
+```mermaid
+flowchart LR
+    H["head"] --> A["7 | next"]
+    A --> B["3 | next"]
+    B --> C["9 | next"]
+    C --> N["none"]
+```
+*Figure 4. A singly linked list. Every arrow is a possible trip to main memory.*
+
+On paper it looks great: $O(1)$ insertion anywhere! In practice, three things spoil it:
+
+1. **Getting there costs $O(n)$.** Inserting in the middle is $O(1)$ only if you already hold the right node. Finding it means walking.
+2. **The walk is slow.** Figure 2's last bar is a linked list with scattered nodes.
+3. **Overhead.** A pointer or two per item, plus the allocator's bookkeeping. In C, a list of 4-byte integers can easily use four or more times the memory of the array.
+
+So the honest default is: **use a dynamic array until you can name the reason not to.** Even inserting in the middle of a sorted array of a few thousand items is typically quick, because shifting a contiguous block is what hardware does best. (On our test machine, `insort` at the very front of a 100,000-item Python list takes about 50 microseconds.)
+
+#### Where They Earn Their Keep
+
+Linked lists win when you **already hold a pointer to the node** and need to unhook it or move it without disturbing anything else:
+
+- **LRU caches:** a dictionary finds the node, the list tracks how recently it was used. You'll build one in Section 32.
+- **Operating-system queues and memory allocators,** where the links live inside the objects themselves ("intrusive" lists) and no extra allocation is needed.
+- **Hash-table chains,** where each list is a couple of items long.
+
+#### The Sentinel Trick
+
+Pointer code is famous for edge cases: empty list, first node, last node. A **sentinel** (a dummy node that's always present) removes nearly all of them. Make the list a ring through the sentinel, and every real node always has a neighbor on both sides:
+
+```python
+class Node:
+    __slots__ = ("value", "prev", "next")
+
+class Ring:
+    def __init__(self):
+        self.end = Node()
+        self.end.prev = self.end.next = self.end      # empty: points at itself
+
+    def push_front(self, value):
+        node = Node()
+        node.value, node.prev, node.next = value, self.end, self.end.next
+        node.prev.next = node.next.prev = node
+        return node                                   # the caller keeps this handle
+
+    def unlink(self, node):
+        node.prev.next, node.next.prev = node.next, node.prev
+
+    def __iter__(self):
+        node = self.end.next
+        while node is not self.end:
+            yield node.value
+            node = node.next
+
+ring = Ring()
+handles = {name: ring.push_front(name) for name in "abcd"}
+ring.unlink(handles["b"])                             # O(1): no searching
+print(list(ring))
+```
+```text
+['d', 'c', 'a']
+```
+
+No `if` statement anywhere in `push_front` or `unlink`. When you see pointer code full of special cases, a sentinel is usually the cure.
+
+#### Two Pointers on a List
+
+Reversing a list and finding a loop are the two classic drills, mostly because they check whether you can keep track of who points where. Loop detection is the charming one: send two walkers, one twice as fast. If there's a loop, the fast one laps the slow one; if not, it falls off the end. No extra memory needed. It's known as Floyd's cycle-finding algorithm.
+
+> **Try It Yourself (10 mins):** (a) Write `reverse(head)` for a singly linked list where each node is a Python list `[value, next_node]`. (b) Write `has_loop(head)` with two walkers. (c) Why does the fast walker always catch the slow one, rather than jumping over it forever?
+
+### 9. Stacks, Queues, Deques and Ring Buffers
+
+These four are less about storage and more about **who gets out next**. Restricting access is a feature: it makes code easier to reason about.
+
+- **Stack:** last in, first out. A pile of plates. Undo history, function calls, matching brackets, depth-first search.
+- **Queue:** first in, first out. A checkout line. Job queues, breadth-first search, anything fair.
+- **Deque** ("deck"): in and out at both ends. Sliding windows, work stealing.
+- **Priority queue:** most important out first. It gets its own section (12).
+
+In Python, a `list` is a perfectly good stack (`append` and `pop`). It's a terrible queue:
+
+<!-- timing -->
+```text
+take from the front, add to the back
+            n     list.pop(0)     deque.popleft()
+        1,000          197 ns             47.6 ns
+      100,000         22.7 us             49.9 ns
+    1,000,000          334 us             48.0 ns
+```
+
+`list.pop(0)` shifts everything down. `collections.deque` doesn't. It's the most common accidental quadratic in Python code, and the fix is an import.
+
+#### A Stack at Work: Matching Brackets
+
+```python
+def balanced(text):
+    match = {")": "(", "]": "[", "}": "{"}
+    stack = []
+    for ch in text:
+        if ch in "([{":
+            stack.append(ch)
+        elif ch in match:
+            if not stack or stack.pop() != match[ch]:
+                return False
+    return not stack                      # anything left was never closed
+
+print([balanced(t) for t in ("f(a[1], {2})", "(]", "((", ")")])
+```
+```text
+[True, False, False, False]
+```
+
+The invariant: *the stack holds exactly the brackets that are open right now, innermost on top.* Every expression parser is an elaboration of this idea; *The "Pro Enough" Guide to Compiler Design* takes it all the way.
+
+#### Building a Queue From an Array: the Ring Buffer
+
+You can have a fast queue in a plain array by letting it wrap around. Keep the position of the front and a count. When you run off the end, continue at slot 0:
+
+```python
+class RingBuffer:
+    def __init__(self, capacity):
+        self.slots, self.head, self.count = [None] * capacity, 0, 0
+
+    def push(self, x):
+        if self.count == len(self.slots):
+            raise OverflowError("full")
+        self.slots[(self.head + self.count) % len(self.slots)] = x
+        self.count += 1
+
+    def pop(self):
+        if self.count == 0:
+            raise IndexError("empty")
+        x = self.slots[self.head]
+        self.slots[self.head] = None          # let go of the reference
+        self.head = (self.head + 1) % len(self.slots)
+        self.count -= 1
+        return x
+
+q = RingBuffer(4)
+for x in "abcd":
+    q.push(x)
+q.pop(), q.pop()
+q.push("e")
+print(q.slots, "front is slot", q.head)
+```
+```text
+['e', None, 'c', 'd'] front is slot 2
+```
+
+Fixed memory, no allocation after startup, everything contiguous. That's why ring buffers are everywhere in audio drivers, network cards, embedded firmware and logging. Storing a **count** rather than a second pointer also dodges a classic ambiguity: with only head and tail positions, "full" and "empty" look identical.
+
+When the buffer is full, you have to choose: refuse, wait, drop the newest, or overwrite the oldest. There's no neutral option, so choose on purpose. A security camera wants to overwrite the oldest. A payment queue really doesn't.
+
+> **Try It Yourself (8 mins):** (a) Change `RingBuffer.push` to overwrite the oldest item when full. (b) Build a queue out of two stacks: push onto one; when the other is empty, pour the first into it. Why is that $O(1)$ amortized? (c) `collections.deque(maxlen=3)` is a ring that overwrites. What does it hold after appending 1 through 5?
+
+### 10. Hash Tables: Finding Things Without Looking
+
+If you learn one structure deeply, make it this one. A **hash table** answers "have I seen this?" and "what goes with this key?" in roughly constant time, however big it gets. Python's `dict` and `set`, JavaScript's `Map`, Java's `HashMap` and Go's `map` are all hash tables, and a great deal of everyday "make it faster" work consists of putting something in one.
+
+#### The Idea
+
+An array is instant if you know the index. So compute the index *from the key*. A **hash function** turns any key into a big, scrambled-looking integer; take it modulo the table size and you have a slot. To look the key up later, compute the same slot and go straight there. No searching: you already know where it would be.
+
+The catch is that two keys can land in the same slot. That's a **collision**, and it isn't rare. By the same math as shared birthdays, just 23 keys in a 365-slot table collide more often than not. Every hash table is really a strategy for handling collisions. There are two families:
+
+- **Chaining:** each slot holds a small list of everything that landed there. Simple and forgiving. *The "Pro Enough" Guide to C* builds one from scratch.
+- **Open addressing:** one item per slot, all in one flat array. If your slot is taken, follow a fixed rule to try others. Better for the cache, fussier to get right.
+
+We'll build the second kind. The simplest rule, **linear probing**, is "try the next slot."
+
+```python
+EMPTY, GONE = object(), object()
+
+class HashMap:
+    def __init__(self):
+        self.keys, self.vals = [EMPTY] * 8, [None] * 8
+        self.live = self.used = 0              # used counts GONE markers too
+
+    def _find(self, key):
+        """(slot holding key, True) or (slot where it should go, False)."""
+        mask = len(self.keys) - 1              # size is a power of 2, so & works like %
+        i, spare = hash(key) & mask, None
+        while True:
+            k = self.keys[i]
+            if k is EMPTY:
+                return (i if spare is None else spare), False
+            if k is GONE:
+                spare = i if spare is None else spare
+            elif k == key:
+                return i, True
+            i = (i + 1) & mask
+
+    def __setitem__(self, key, val):
+        i, found = self._find(key)
+        if not found:
+            self.live += 1
+            self.used += self.keys[i] is EMPTY
+        self.keys[i], self.vals[i] = key, val
+        if 3 * self.used > 2 * len(self.keys):  # keep a third of the slots empty
+            self._rebuild()
+
+    def __getitem__(self, key):
+        i, found = self._find(key)
+        if not found:
+            raise KeyError(key)
+        return self.vals[i]
+
+    def __delitem__(self, key):
+        i, found = self._find(key)
+        if not found:
+            raise KeyError(key)
+        self.keys[i], self.vals[i] = GONE, None
+        self.live -= 1
+
+    def _rebuild(self):
+        old = [(k, v) for k, v in zip(self.keys, self.vals)
+               if k is not EMPTY and k is not GONE]
+        size = 8
+        while size < 3 * len(old):
+            size *= 2
+        self.keys, self.vals = [EMPTY] * size, [None] * size
+        self.live = self.used = 0
+        for k, v in old:
+            self[k] = v
+
+m = HashMap()
+for word in "the cat sat on the mat the end".split():
+    try:
+        m[word] += 1
+    except KeyError:
+        m[word] = 1
+print(m["the"], m["cat"], m.live, len(m.keys))
+```
+```text
+3 1 6 32
+```
+
+That's a complete, resizable hash map in about fifty lines. Three parts deserve a second look.
+
+**Why the search may stop at an empty slot.** The invariant is: *between a key's home slot and where it actually sits, there are no empty slots.* So hitting an empty one proves the key isn't there.
+
+**Why deletion leaves a marker.** If you simply emptied a slot, you'd break that invariant for keys that had stepped past it, and they'd vanish. The `GONE` marker (usually called a **tombstone**) says "keep looking." Tombstones pile up, though, which is why `used` counts them and rebuilding sweeps them out.
+
+**Why the table must never fill.** With no empty slot, a search for a missing key would circle forever.
+
+Let's referee it against the real thing:
+
+```python
+from hypothesis import given, strategies as st
+
+@given(st.lists(st.tuples(st.booleans(), st.integers(0, 40))))
+def test_against_dict(steps):
+    mine, real = HashMap(), {}
+    for adding, key in steps:
+        if adding:
+            mine[key] = real[key] = len(real)
+        elif key in real:
+            del mine[key], real[key]
+        assert mine.live == len(real)
+        assert all(mine[k] == v for k, v in real.items())
+
+test_against_dict()
+```
+
+> **Try It Yourself (10 mins):** (a) Small integers hash to themselves in Python. In an 8-slot table with linear probing, insert 3, 11, 19, 4 and say which slot each lands in. (b) Now delete 11 *without* a tombstone, just emptying the slot. Which later lookups break? (c) Add a `__contains__` method to `HashMap`.
+
+### 11. Hash Tables in the Real World
+
+You now have a working hash map. This section is about why yours slows down when it's crowded, what production tables do differently, and how a hash table once became a security hole.
+
+#### Load Factor: How Full Is Too Full?
+
+The **load factor** is items divided by slots. It decides everything about speed:
+
+```python
+import random
+
+def average_probes(load, size=1 << 14, seed=1):
+    """Average slots examined when looking up a missing key, linear probing."""
+    rng = random.Random(seed)
+    full = [False] * size
+    for _ in range(int(load * size)):
+        i = rng.randrange(size)
+        while full[i]:
+            i = (i + 1) % size
+        full[i] = True
+    total = 0
+    for start in range(size):
+        i = start
+        while full[i]:
+            i = (i + 1) % size
+        total += (i - start) % size + 1
+    return total / size
+
+for load in (0.25, 0.5, 0.67, 0.8, 0.9, 0.95):
+    print(f"{load:4.0%} full: {average_probes(load):6.1f} probes")
+```
+```text
+ 25% full:    1.4 probes
+ 50% full:    2.5 probes
+ 67% full:    5.0 probes
+ 80% full:   12.5 probes
+ 90% full:   50.9 probes
+ 95% full:  168.7 probes
+```
+
+Fine, fine, fine, cliff. Occupied slots clump together, and a clump grows faster the bigger it gets, because anything that lands anywhere in it extends it. So tables resize well before they're full. CPython's dict resizes at two-thirds.
+
+![Line chart of probes per failed lookup against load factor: linear probing, a solid line with round markers, shoots up past 80 percent full, while chaining, a dashed line with square markers, rises gently](figures/load_factor.svg)
+*Figure 5. Measured probes for a missing key. Linear probing is excellent until about 70 to 80 percent full, then falls off a cliff. Chaining degrades gently but pays for a pointer hop at every step.*
+
+#### What Real Tables Do
+
+- **CPython's `dict`** uses open addressing, but it doesn't step to the next slot. It follows a scrambled sequence that gradually mixes in the upper bits of the hash, which breaks up clumps. Since Python 3.6 it also stores the entries in a separate dense array in insertion order, with the hash slots holding small indexes into it. That's why dicts remember their order.
+- **Swiss tables** (from Google's Abseil library) keep one extra byte per slot with a few bits of the hash, and check a whole group of slots at once with vector instructions. That lets them run much fuller. Rust's standard `HashMap` has used this design since 1.36, and Go's built-in map since 1.24.
+- **Java's `HashMap`** uses chaining, and converts a chain into a balanced tree if it grows too long.
+
+And research is still alive here. In 2025, Farach-Colton, Krapivin and Kuszmaul showed that open addressing can work better when nearly full than a forty-year-old conjecture said was possible.
+
+#### What Makes a Good Key
+
+Three rules, and breaking any of them gives you bugs that look like hauntings:
+
+1. **Equal keys must have equal hashes.** Define `__eq__` on a class and you must define a matching `__hash__`.
+2. **A key's hash must not change while it's in the table.** Mutate it and it's filed under its old address. That's why Python refuses to use lists as keys. Use a tuple or a frozen dataclass.
+3. **Similar keys should land far apart.** Real data is full of patterns, and a weak hash turns patterns into clumps.
+
+#### Hash Flooding
+
+If an attacker can predict your hash function, they can send thousands of keys that all collide. Each insert then walks past all the previous ones, and $n$ inserts cost $n^2$. In December 2011, Alexander Klink and Julian Wälde showed that a modest web request full of colliding form fields could tie up a server's CPU, across many popular languages at once.
+
+You can watch it happen. Python integers aren't scrambled, so it's easy to build colliding ones for our `HashMap`:
+
+```python
+def total_probes(keys, size=1 << 12):
+    slots, probes = [None] * size, 0
+    for k in keys:
+        i = hash(k) % size
+        while slots[i] is not None:
+            i, probes = (i + 1) % size, probes + 1
+        slots[i] = k
+    return probes
+
+rng = random.Random(1)
+print("random keys:   ", total_probes(rng.sample(range(10**9), 2000)))
+print("colliding keys:", total_probes([k << 12 for k in range(2000)]))
+```
+```text
+random keys:    856
+colliding keys: 1999000
+```
+
+The defense is to make the hash **unpredictable**: mix in a secret random number chosen when the program starts. Python does this for strings and bytes, using a keyed function called SipHash. It's also why `hash("cat")` differs from one run to the next, and why you should never save those values to disk or depend on the order of a `set` of strings.
+
+> [!WARNING]
+> **These hashes are not for passwords or signatures.** Hash-table hashes are built for speed. For fingerprints use SHA-256 (`hashlib`); for passwords use a deliberately slow password hash. The Cybersecurity Primer explains why.
+
+#### Hash Table or Not?
+
+Hash tables answer *exact* questions: is it there, what goes with it. They know nothing about order. "The next key after this one," "everything between A and F," "the smallest": all of those need something sorted. That's the rest of Part 2.
+
+> **Try It Yourself (8 mins):** (a) Group a list of words into anagram sets with one dictionary. What do you use as the key? (b) A colleague's class defines `__eq__` but not `__hash__`, and using it in a set raises `TypeError`. Why is that better than the alternative? (c) Given a list of numbers and a target, find two that add up to it in one pass.
+
+### 12. Heaps and Priority Queues
+
+Sometimes you don't need everything sorted. You just need the *next* one: the most urgent job, the nearest unexplored stop, the earliest event. A **heap** gives you exactly that and doesn't waste effort ordering the rest.
+
+A **binary heap** is a binary tree with one rule: **every parent is less than or equal to its children** (for a min-heap). The smallest item is always at the top. Siblings can be in any order; that looseness is what makes it cheap.
+
+The delightful part is the storage. Fill the tree level by level with no gaps, and you can lay it out in a plain array with no pointers. The children of slot $i$ are at $2i+1$ and $2i+2$, and the parent is at $(i-1)//2$.
+
+![A seven-node heap drawn as a tree above the same seven values in a row of array slots, with each tree node labeled by its array index](figures/heap.svg)
+*Figure 6. One heap, two views. The array is the real thing; the tree is how you think about it.*
+
+#### Push and Pop
+
+To **push**, put the new item at the end and let it bubble up while it's smaller than its parent. To **pop**, take the top, move the last item into the hole, and let it sink, always swapping with the *smaller* child. Both follow one path in a tree of height $\log_2 n$.
+
+```python
+def heap_push(h, x):
+    h.append(x)
+    i = len(h) - 1
+    while i > 0 and h[i] < h[(i - 1) // 2]:
+        parent = (i - 1) // 2
+        h[i], h[parent] = h[parent], h[i]
+        i = parent
+
+def sink(h, i, n):
+    while True:
+        small = i
+        for child in (2 * i + 1, 2 * i + 2):
+            if child < n and h[child] < h[small]:
+                small = child
+        if small == i:
+            return
+        h[i], h[small] = h[small], h[i]
+        i = small
+
+def heap_pop(h):
+    top, last = h[0], h.pop()
+    if h:
+        h[0] = last
+        sink(h, 0, len(h))
+    return top
+
+h = []
+for x in [5, 3, 8, 1, 9, 2, 7]:
+    heap_push(h, x)
+print(h)
+print([heap_pop(h) for _ in range(7)])
+```
+```text
+[1, 3, 2, 5, 9, 8, 7]
+[1, 2, 3, 5, 7, 8, 9]
+```
+
+#### Building One in Linear Time
+
+Pushing $n$ items one at a time costs $O(n \log n)$. If you have them all up front, do this instead: treat the array as a messy heap and call `sink` on every parent, from the last one back to the root. That's $O(n)$, which surprises people. The reason is that most nodes are near the bottom, where there's almost nowhere to sink: half are leaves and do nothing, a quarter move at most one level, an eighth at most two. The sum $n/4 + 2n/8 + 3n/16 + \cdots$ comes to at most $n$.
+
+#### In Real Life: `heapq`
+
+```python
+import heapq
+from itertools import count
+
+tie = count()
+jobs = []
+for priority, name in [(2, "email"), (1, "page on-call"), (2, "backup"), (1, "alarm")]:
+    heapq.heappush(jobs, (priority, next(tie), name))
+while jobs:
+    print(heapq.heappop(jobs)[2], end="; ")
+print()
+print(heapq.nlargest(3, [4, 9, 1, 7, 8]))
+print(list(heapq.merge([1, 4, 9], [2, 3, 10])))
+```
+```text
+page on-call; alarm; email; backup; 
+[9, 8, 7]
+[1, 2, 3, 4, 9, 10]
+```
+
+The **tiebreaker** counter matters. Without it, equal priorities would compare the names, and if those were objects with no `<`, you'd get a `TypeError` one day in production. With it, equal priorities come out in arrival order.
+
+Python 3.14 added max-heap versions (`heapq.heappush_max` and friends). On older versions, push negated numbers.
+
+#### Changing Your Mind: Lazy Deletion
+
+`heapq` has no "change this item's priority." The standard trick is not to try. Push a new entry and leave the old one; when a stale entry reaches the top, recognize it and throw it away. You'll use this in the router (Section 29) and the scheduler (Section 33). The heap grows a little, the code stays simple, and it's usually faster than being clever.
+
+**Use a heap for** the top $k$ of a stream (keep a min-heap of size $k$: $O(n \log k)$), merging sorted streams, event simulation, scheduling and shortest paths. **Don't use one** to search for arbitrary items; a heap only knows its top.
+
+> **Try It Yourself (10 mins):** (a) Is `[1, 3, 2, 7, 4, 9, 5]` a valid min-heap? Is `[1, 4, 2, 3, 5]`? (b) Pop once from the valid one, by hand, and write the resulting array. (c) Write `top_k(stream, k)` using a heap that never holds more than $k$ items. (d) Keep a running median with two heaps. What does each one hold?
+
+### 13. Binary Search Trees, and One That Balances Itself
+
+Hash tables are fast but have no sense of order. Sorted arrays have order but are slow to insert into. A **binary search tree** (BST) offers both: keep smaller keys to the left, larger to the right, at every node. Each comparison sends you down one side, ideally discarding half of what's left.
+
+The key word is *ideally*. Insert 1, 2, 3, 4, 5 in that order into a plain BST and every node goes to the right of the last. Congratulations, you've built a linked list. Sorted input isn't an exotic case; it's how data usually shows up.
+
+So real trees **rebalance**. We'll do one completely, the **AVL tree** from 1962, because once you've seen one the others are variations.
+
+#### The Rule and the Repair
+
+The AVL rule: **at every node, the heights of the two sides differ by at most one.** That's enough to keep the whole tree's height under about $1.44 \log_2 n$: a million keys fit in at most 28 levels.
+
+The repair is called a **rotation**. It changes which node is on top without disturbing the left-to-right order:
+
+![Two small trees side by side: on the left, node y above x with subtrees A, B and C; on the right, x above y with the same subtrees in the same left-to-right order](figures/rotation.svg)
+*Figure 7. A rotation. Reading left to right you get A, x, B, y, C both before and after, so the search order survives. Only the heights change.*
+
+Here's the whole thing:
+
+```python
+class T:
+    __slots__ = ("key", "left", "right", "h")
+    def __init__(self, key):
+        self.key, self.left, self.right, self.h = key, None, None, 1
+
+def height(t):
+    return t.h if t else 0
+
+def fix_height(t):
+    t.h = 1 + max(height(t.left), height(t.right))
+
+def rotate_right(y):
+    x = y.left
+    y.left, x.right = x.right, y
+    fix_height(y)                         # y is lower now, so fix it first
+    fix_height(x)
+    return x
+
+def rotate_left(x):
+    y = x.right
+    x.right, y.left = y.left, x
+    fix_height(x)
+    fix_height(y)
+    return y
+
+def rebalance(t):
+    fix_height(t)
+    lean = height(t.left) - height(t.right)
+    if lean > 1:                          # left side too tall
+        if height(t.left.left) < height(t.left.right):
+            t.left = rotate_left(t.left)  # straighten a zigzag first
+        return rotate_right(t)
+    if lean < -1:
+        if height(t.right.right) < height(t.right.left):
+            t.right = rotate_right(t.right)
+        return rotate_left(t)
+    return t
+
+def insert(t, key):
+    if t is None:
+        return T(key)
+    if key < t.key:
+        t.left = insert(t.left, key)
+    elif key > t.key:
+        t.right = insert(t.right, key)
+    return rebalance(t)                   # repair on the way back up
+
+def delete(t, key):
+    if t is None:
+        return None
+    if key < t.key:
+        t.left = delete(t.left, key)
+    elif key > t.key:
+        t.right = delete(t.right, key)
+    elif t.left is None or t.right is None:
+        return t.left or t.right          # zero or one child: splice it out
+    else:
+        after = t.right                   # two children: borrow the next key up
+        while after.left:
+            after = after.left
+        t.key = after.key
+        t.right = delete(t.right, after.key)
+    return rebalance(t)
+
+def in_order(t):
+    return in_order(t.left) + [t.key] + in_order(t.right) if t else []
+
+root = None
+for k in range(1, 1001):                  # worst-case order for a plain BST
+    root = insert(root, k)
+print("height", root.h, "sorted", in_order(root) == list(range(1, 1001)))
+for k in range(1, 1001, 2):
+    root = delete(root, k)
+print("height", root.h, "keys", len(in_order(root)))
+```
+```text
+height 10 sorted True
+height 9 keys 500
+```
+
+A thousand keys in ascending order, and the height is 10 rather than 1,000.
+
+**The zigzag case** is the part to trace by hand. Insert 3, 1, 2. Node 3 leans left, but the extra height is in the *inner* grandchild, 2. Rotating right at 3 alone would just move the problem to the other side. Rotating left at 1 first turns the zigzag into a straight line, and then the rotation at 3 fixes it.
+
+Test it the way Section 6 taught: random inserts and deletes, compare `in_order` with a sorted `set`, and check the height rule at every node after every step.
+
+#### What Order Buys You
+
+With an ordered tree, all of these are $O(\log n)$: smallest, largest, next key above $x$, and (if each node also stores how many keys sit below it) "what's the median?" and "how many are less than $x$?" Range queries cost $O(\log n + k)$ for $k$ results.
+
+> **Try It Yourself (10 mins):** (a) Insert 5, 2, 8, 1, 3 and then 4 into an AVL tree by hand. Which node goes out of balance, and what's the tree afterward? (b) Write `floor(t, x)`: the largest key less than or equal to `x`, or `None`. (c) Why does `delete` with two children pick the *smallest key on the right*? What else would work?
+
+### 14. B-Trees, Red-Black Trees and What You'll Really Use
+
+You'll rarely write a balanced tree at work. You'll use them constantly, so here's who's who and what to reach for.
+
+#### Red-Black Trees: the Relaxed Cousin
+
+A **red-black tree** marks each node with one of two labels and enforces rules about them that guarantee no path is more than twice as long as any other. It's a looser bargain than AVL: the tree can be a bit taller, but updates need less repair. That trade made it the traditional choice inside C++'s `std::map`, Java's `TreeMap` and parts of the Linux kernel. If you understood rotations, you understand the machinery. The case analysis is something to look up, not memorize.
+
+#### B-Trees: Trees for the Memory You Actually Have
+
+A binary tree of a million keys is about 20 levels deep, so a lookup touches about 20 scattered nodes. If each one is a trip to disk, or even just a cache miss, that hurts. The fix is to make nodes *fat*. A **B-tree** node holds many sorted keys, often hundreds, and has one more child than it has keys.
+
+```mermaid
+flowchart TD
+    R["30 | 60"] --> A["10 | 20"]
+    R --> B["40 | 50"]
+    R --> C["70 | 80 | 90"]
+```
+*Figure 8. A tiny B-tree. Keys under 30 are to the left, 30 to 60 in the middle, over 60 to the right. Real nodes hold hundreds of keys.*
+
+The arithmetic is wonderful. With 200 children per node, three levels reach 8 million items and four levels reach 1.6 billion. And because the top levels stay cached in memory, finding one row among a billion often takes only a disk read or two.
+
+B-trees stay balanced by growing from the **top**. When a node overflows, it splits in two and pushes its middle key up to the parent. If that overflows, it splits too. Only when the root itself splits does the tree get taller, so every leaf is always at the same depth. Rudolf Bayer and Edward McCreight described them in 1970, and nearly every relational database index still uses a variation. *The "Pro Enough" Guide to Creating & Managing Databases* shows what that means for your queries. The idea works in memory too: Rust's standard ordered map is a B-tree, precisely because it treats the cache kindly.
+
+#### In Python: Sorted Containers
+
+Python's standard library has no balanced tree. For occasional inserts, a plain list with `bisect.insort` goes a long way. Beyond that, the third-party `sortedcontainers` package is the usual answer:
+
+```python
+from sortedcontainers import SortedDict
+
+fares = SortedDict({0: "local", 5: "zone 2", 12: "zone 3", 30: "regional"})
+
+def fare_for(km):
+    return fares.peekitem(fares.bisect_right(km) - 1)[1]
+
+print([fare_for(km) for km in (0, 4.9, 5, 29, 80)])
+print(list(fares.irange(4, 20)))
+```
+```text
+['local', 'local', 'zone 2', 'zone 3', 'regional']
+[5, 12]
+```
+
+Its inside is instructive. It isn't a tree at all: it's a list of short sorted lists, each around a thousand items. Moving a thousand contiguous pointers is so fast that this simple design does very well against "proper" balanced trees in Python. The cache section wasn't kidding.
+
+| You need | Reach for |
+| :--- | :--- |
+| Exact lookups only | `dict` / `set` |
+| Order, but the data rarely changes | sorted list + `bisect` |
+| Order, and frequent changes | `SortedDict`, C++ `std::map`, Java `TreeMap`, Rust `BTreeMap` |
+| Order, bigger than memory | a database (B-tree index) |
+| Only the smallest or largest | a heap |
+
+> **Try It Yourself (6 mins):** (a) How many levels does a B-tree with 100 children per node need to reach 10 billion items? A perfectly balanced binary tree? (b) A leaf that holds at most 4 keys contains 10, 20, 30, 40. Insert 25, then split. What goes up? (c) Using `SortedDict`, find the first departure at or after 08:15 from `{480: "A", 500: "B", 540: "C"}` (minutes after midnight).
+
+### 15. Tries: Trees Made of Letters
+
+A hash table can tell you whether "quiet" is in your dictionary. It can't tell you what *starts with* "qui". A **trie** (usually said "try") can. Each edge is a character; each node stands for the prefix spelled by the path to it; words that share a beginning share a path.
+
+```python
+class TrieNode:
+    __slots__ = ("kids", "word")
+    def __init__(self):
+        self.kids, self.word = {}, False
+
+class Trie:
+    def __init__(self, words=()):
+        self.root, self.nodes = TrieNode(), 1
+        for w in words:
+            self.add(w)
+
+    def add(self, word):
+        node = self.root
+        for ch in word:
+            if ch not in node.kids:
+                node.kids[ch] = TrieNode()
+                self.nodes += 1
+            node = node.kids[ch]
+        node.word = True
+
+    def starting_with(self, prefix):
+        node = self.root
+        for ch in prefix:
+            node = node.kids.get(ch)
+            if node is None:
+                return []
+        out, stack = [], [(node, prefix)]
+        while stack:
+            node, text = stack.pop()
+            if node.word:
+                out.append(text)
+            for ch in sorted(node.kids, reverse=True):
+                stack.append((node.kids[ch], text + ch))
+        return out
+
+t = Trie(["car", "card", "care", "cat", "dog", "do"])
+print(t.starting_with("car"), t.starting_with("do"), t.starting_with("x"), t.nodes)
+```
+```text
+['car', 'card', 'care'] ['do', 'dog'] [] 10
+```
+
+Looking up a word costs one step per *letter*, regardless of whether the trie holds ten words or ten million. Results come out in alphabetical order if you visit children in order.
+
+#### The Catch: Memory
+
+One node per distinct prefix adds up. In Section 30 you'll build a trie of 100,000 place names and find that it takes more than ten times the memory of a sorted list with the same information. Production versions fight back:
+
+- **Compress the chains.** If a node has only one child, merge them so an edge can hold a string. That's a **radix tree**, or compact trie.
+- **Share the endings too.** "-ing" and "-tion" repeat endlessly. Merging identical suffixes gives a compact word graph, useful for fixed dictionaries.
+- **Use bits instead of letters.** Internet routers pick a route by the *longest matching prefix* of an address, which is exactly a trie question with an alphabet of 0 and 1.
+
+**When to use one:** many prefix questions, a big shared vocabulary, or longest-prefix matching. For a few thousand words, a sorted list and two binary searches do the same job with less memory and less code, and that comparison is one of the experiments in Part 4.
+
+> **Try It Yourself (6 mins):** (a) Count the nodes (including the root) for `["to", "tea", "ten", "i", "in"]` by hand, then check with `Trie(...).nodes`. (b) Write `longest_prefix(trie, text)`: the longest stored word that `text` starts with. (c) Why can't a hash table answer (b) in one lookup, and how could you still do it with a hash table?
+
+### 16. Union-Find: Who's Connected to Whom?
+
+Here's a small structure with an outsized payoff. You have a bunch of items, and links keep arriving: "these two are connected." At any moment someone may ask, "are *these* two in the same group?" Think of networks, image regions, merging duplicate customer records, or checking that a transit map is all one piece.
+
+You could re-explore the graph for every question. **Union-find** (also called a disjoint-set structure) does it in essentially constant time.
+
+Give every group a representative. Each item points to a parent; follow the parents and you reach the representative. To merge two groups, point one representative at the other.
+
+```python
+class UnionFind:
+    def __init__(self, n):
+        self.parent, self.size, self.groups = list(range(n)), [1] * n, n
+
+    def find(self, x):
+        while self.parent[x] != x:
+            self.parent[x] = self.parent[self.parent[x]]     # skip a level as we climb
+            x = self.parent[x]
+        return x
+
+    def union(self, a, b):
+        a, b = self.find(a), self.find(b)
+        if a == b:
+            return False                                     # already together
+        if self.size[a] < self.size[b]:
+            a, b = b, a
+        self.parent[b] = a                                   # small one under big one
+        self.size[a] += self.size[b]
+        self.groups -= 1
+        return True
+
+uf = UnionFind(8)
+for a, b in [(0, 1), (2, 3), (1, 3), (5, 6), (0, 2)]:
+    print((a, b), "merged" if uf.union(a, b) else "already connected")
+print(uf.groups, "groups;", uf.find(0) == uf.find(3), uf.find(0) == uf.find(5))
+```
+```text
+(0, 1) merged
+(2, 3) merged
+(1, 3) merged
+(5, 6) merged
+(0, 2) already connected
+4 groups; True False
+```
+
+Two one-line ideas keep the trees flat:
+
+- **Union by size:** hang the smaller tree under the bigger one. An item's depth grows only when its group at least doubles, so depth never exceeds $\log_2 n$.
+- **Path halving:** while climbing, point each node you visit at its grandparent. Every question leaves the tree flatter for the next one.
+
+With both, the average cost per operation grows so slowly that it's under 5 for any input that could fit in the universe. (The function is called inverse Ackermann. Robert Tarjan proved the bound in the 1970s, and it's one of the subject's strangest and loveliest results.)
+
+**What it can't do** is un-merge. If links also get *removed*, you need something else, or a trick such as processing the history backward so that removals become additions.
+
+You'll use union-find to validate the city in Section 28 and to build spanning trees in Section 27.
+
+> **Try It Yourself (8 mins):** (a) Starting from 6 separate items, apply unions (0,1), (2,3), (4,5), (0,2). How many groups are left? How many of those unions could you repeat with no effect? (b) Use `UnionFind` to count islands in a grid of `#` and `.` characters, connecting side by side and up and down. (c) Given friendships in time order, find the moment everyone became connected. How do you know when to stop?
+
+## Part 3: The Techniques
+
+### 17. Binary Search Without the Off-by-Ones
+
+Binary search is the simplest powerful idea in computing: look in the middle, discard half, repeat. A million items take 20 looks. It's also notorious for being written wrong. In 2006 Joshua Bloch reported that the version in Java's own standard library had hidden a bug for years: computing the midpoint as `(low + high) / 2` can overflow a 32-bit integer when the array is enormous. Python's integers don't overflow, but in C, Java, Go or Rust write `low + (high - low) / 2`.
+
+The other mistakes are off-by-ones, and there's a reliable cure: **stop thinking about finding an item. Find a boundary.**
+
+#### One Pattern for Everything
+
+Picture a row of answers to a yes/no question, where all the no's come before all the yes's:
+
+```text
+index:     0   1   2   3   4   5   6
+answer:    no  no  no  no  YES YES YES
+                           ^ we want this boundary: 4
+```
+
+```python
+def first_true(low, high, test):
+    """Smallest i in [low, high) where test(i) is true, or high if none is."""
+    while low < high:
+        mid = (low + high) // 2
+        if test(mid):
+            high = mid                # mid might be the answer: keep it in range
+        else:
+            low = mid + 1             # mid is definitely not: skip past it
+    return low
+
+xs = [2, 3, 3, 3, 5, 8]
+print(first_true(0, len(xs), lambda i: xs[i] >= 3),     # first 3
+      first_true(0, len(xs), lambda i: xs[i] > 3),      # just past the last 3
+      first_true(0, len(xs), lambda i: xs[i] >= 9))     # not there: len(xs)
+```
+```text
+1 4 6
+```
+
+**The invariant:** everything before `low` is "no"; everything from `high` on is "yes." It's true at the start because both zones are empty. Each step keeps it. When `low == high` there's nothing in between, so that's the boundary.
+
+**It always stops** because `mid` is always less than `high` (integer division rounds down), so either `high` drops or `low` rises on every pass.
+
+Memorize that one function and derive the rest. "Is 5 present?" becomes: find the first index with `xs[i] >= 5`, then check that it's in range and actually equals 5.
+
+#### Python's `bisect`
+
+`bisect_left(xs, v)` is "first index with `xs[i] >= v`," and `bisect_right(xs, v)` is "first index with `xs[i] > v`." Their difference is how many copies of `v` there are. Both accept a `key` function:
+
+```python
+from bisect import bisect_left, bisect_right
+
+print(bisect_left(xs, 3), bisect_right(xs, 3), bisect_right(xs, 3) - bisect_left(xs, 3))
+departures = [("08:05", "A"), ("08:20", "B"), ("08:35", "C")]
+print(departures[bisect_left(departures, "08:10", key=lambda d: d[0])])
+```
+```text
+1 4 3
+('08:20', 'B')
+```
+
+#### Searching for an Answer Instead of an Item
+
+The pattern doesn't need an array. It needs a yes/no question that flips once. "What's the smallest capacity that works?" flips once: if a truck of 10 tons can do it, so can 11.
+
+Say packages must ship in order within a set number of days. What's the smallest truck?
+
+```python
+def days_needed(weights, truck):
+    days, load = 1, 0
+    for w in weights:
+        if load + w > truck:
+            days, load = days + 1, 0
+        load += w
+    return days
+
+weights = [3, 2, 2, 4, 1, 4]
+print(first_true(max(weights), sum(weights),
+                 lambda truck: days_needed(weights, truck) <= 3))
+```
+```text
+6
+```
+
+This is **binary search on the answer.** Whenever a problem says "the smallest X such that…" or "the largest X that still…," and checking one X is easy, try it.
+
+> [!CAUTION]
+> **The data must really be sorted** (or the question must really flip only once). Binary search on unsorted data doesn't crash. It just returns confident nonsense.
+
+> **Try It Yourself (8 mins):** (a) Using `first_true`, write `last_at_most(xs, v)`: the index of the last item that's at most `v`, or $-1$. (b) Compute the integer square root of 2,000,000 with `first_true`. (c) What happens if you write `low = mid` instead of `low = mid + 1`? Give a two-item example.
+
+### 18. Four Sorts Worth Knowing
+
+You'll almost never write a sort for production; the library's is better. You study sorting because each classic sort is the cleanest example of a technique you'll use elsewhere.
+
+#### Insertion Sort: Fine When Small or Nearly Sorted
+
+Take each item and slide it left into place among the ones already sorted, like arranging a hand of cards.
+
+```python
+def insertion_sort(xs):
+    for i in range(1, len(xs)):
+        x, j = xs[i], i
+        while j > 0 and xs[j - 1] > x:
+            xs[j] = xs[j - 1]
+            j -= 1
+        xs[j] = x
+    return xs
+```
+
+It's $O(n^2)$ at worst, but $O(n)$ on data that's already nearly in order, and it has almost no overhead. That's why serious library sorts switch to it for short stretches.
+
+#### Merge Sort: Split, Trust, Combine
+
+Merging two *sorted* lists is easy: repeatedly take the smaller front item. So split in half, sort each half the same way, and merge.
+
+```python
+def merge(a, b):
+    out, i, j = [], 0, 0
+    while i < len(a) and j < len(b):
+        if b[j] < a[i]:                    # strict: on a tie, take from the left
+            out.append(b[j])
+            j += 1
+        else:
+            out.append(a[i])
+            i += 1
+    return out + a[i:] + b[j:]
+
+def merge_sort(xs):
+    if len(xs) < 2:
+        return xs
+    mid = len(xs) // 2
+    return merge(merge_sort(xs[:mid]), merge_sort(xs[mid:]))
+```
+
+There are $\log_2 n$ levels of splitting, and each level handles all $n$ items once, so it's $O(n \log n)$ on every input. The cost is $O(n)$ extra space. Because merging reads its inputs front to back, it's also the sort for data too big for memory (Section 36).
+
+#### Quicksort: Split Smartly, Then Nothing to Combine
+
+Pick a pivot, put smaller items before it and larger ones after, and sort each side. We already wrote the hard part in Section 5.
+
+```python
+import random
+
+def partition3(xs, pivot, i, high):
+    low = i
+    while i < high:
+        if xs[i] < pivot:
+            xs[low], xs[i] = xs[i], xs[low]
+            low, i = low + 1, i + 1
+        elif xs[i] > pivot:
+            high -= 1
+            xs[i], xs[high] = xs[high], xs[i]
+        else:
+            i += 1
+    return low, high
+
+def quicksort(xs, start=0, stop=None):
+    stop = len(xs) if stop is None else stop
+    while stop - start > 1:
+        low, high = partition3(xs, xs[random.randrange(start, stop)], start, stop)
+        if low - start < stop - high:      # recurse into the smaller side,
+            quicksort(xs, start, low)
+            start = high                   # loop on the larger one
+        else:
+            quicksort(xs, high, stop)
+            stop = low
+    return xs
+```
+
+It works in place and is very fast in practice: expected $O(n \log n)$. Its weakness is bad pivots. Always pick the first item, feed it sorted data, and every split is lopsided: $O(n^2)$. Two defenses are built in above. The pivot is **random**, so no particular input is bad. And equal items are gathered in the middle, so a list of all the same value takes one pass instead of a quadratic disaster.
+
+Recursing into the *smaller* side and looping on the larger keeps the call stack at most $\log_2 n$ deep, even when luck is terrible.
+
+#### Heapsort: Guaranteed and In Place
+
+Turn the array into a max-heap, then repeatedly swap the top to the end. It's $O(n \log n)$ in every case with no extra memory. But it hops around the array, which the cache dislikes, so it's usually slower than quicksort. Its real job is as a safety net: many libraries run quicksort and switch to heapsort if the recursion goes suspiciously deep. That combination is called **introsort**.
+
+```python
+from hypothesis import given, strategies as st
+
+@given(st.lists(st.integers(0, 20)))
+def test_sorts(xs):
+    want = sorted(xs)
+    assert insertion_sort(xs[:]) == merge_sort(xs[:]) == quicksort(xs[:]) == want
+
+test_sorts()
+print(quicksort([5, 2, 9, 2, 7]))
+```
+```text
+[2, 2, 5, 7, 9]
+```
+
+![Log-log plot of comparisons against list size: insertion sort rises twice as steeply as merge sort, quicksort and Python's built-in sort, which run close together near the n log n line](figures/sort_comparisons.svg)
+*Figure 9. Comparisons counted on shuffled lists. On a log-log plot, a steeper line means a worse power of $n$. The built-in sort is close to the theoretical minimum.*
+
+| Sort | Worst | Typical | Extra space | Stable? | Remember it for |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Insertion | $n^2$ | $n^2$ | $O(1)$ | yes | tiny or nearly sorted data |
+| Merge | $n \log n$ | $n \log n$ | $O(n)$ | yes | stability, huge files |
+| Quick | $n^2$ (rare) | $n \log n$ | $O(\log n)$ | no | speed in memory |
+| Heap | $n \log n$ | $n \log n$ | $O(1)$ | no | guarantees |
+
+> **Try It Yourself (10 mins):** (a) How many item moves does insertion sort make on `[5, 4, 3, 2, 1]`, counting each shift by one place? What does that number count in general? (b) In `merge`, change `<` to `<=`. The output is still sorted. What did you lose? (c) What does plain quicksort (first item as pivot, two-way split) do with a list of 10,000 identical values? (d) Merge sort `[4, 1, 3, 2]` by hand, showing each merge.
+
+### 19. The Sort You'll Actually Use
+
+Calling `sorted()` well is a more useful skill than writing quicksort. Here's what's inside it, what it promises, and when something else can beat it.
+
+#### Keys, Not Comparisons
+
+Tell the sort *what to sort by*:
+
+```python
+people = [("Priya", 31), ("Alex", 24), ("Jordan", 31), ("Mei", 24)]
+print(sorted(people, key=lambda p: p[1]))
+print(sorted(people, key=lambda p: (-p[1], p[0])))     # oldest first, then by name
+```
+```text
+[('Alex', 24), ('Mei', 24), ('Priya', 31), ('Jordan', 31)]
+[('Jordan', 31), ('Priya', 31), ('Alex', 24), ('Mei', 24)]
+```
+
+The key function runs once per item, so an expensive key is fine. Tuples compare left to right, which handles tie-breaking for free. To reverse one field, negate it if it's a number; otherwise use the next trick.
+
+#### Stability Is a Feature
+
+A **stable** sort keeps equal items in their original order. In the first line above, Priya comes before Jordan and Alex before Mei, just as in the input. That means you can sort by several fields in separate passes, *least important first*:
+
+```python
+rows = sorted(people, key=lambda p: p[0])               # by name...
+rows.sort(key=lambda p: p[1], reverse=True)             # ...then by age, descending
+print([name for name, _ in rows])
+```
+```text
+['Jordan', 'Priya', 'Alex', 'Mei']
+```
+
+Python's sort is guaranteed stable, and so is JavaScript's since ES2019. Java's is stable for objects, but its fast sort for primitives doesn't need to be. C++, Go and Rust make you choose: `std::stable_sort` versus `std::sort`, `sort.Stable` versus `sort.Slice`, `sort` versus `sort_unstable`. Know which one you called.
+
+#### What's Inside
+
+**Timsort**, written by Tim Peters for Python in 2002, starts from an observation: real data is rarely random. It has stretches that are already in order. So Timsort scans for those **runs**, extends short ones with insertion sort, and merges them. Sorted input takes a single pass. (Since Python 3.11 the merge *order* follows a smarter rule called Powersort; everything else kept its character.) On our test machine:
+
+<!-- timing -->
+```text
+sorted() on 1,000,000 floats
+   random order      230 ms
+   already sorted     22 ms
+   reversed           24 ms
+```
+
+Many languages use the same family. The other big family is quicksort-based: C++ libraries use introsort, Go has used pattern-defeating quicksort since 1.19, and Rust replaced both of its sorts with new hybrids in 1.81.
+
+#### The Speed Limit, and How to Break It
+
+No sort that works by *comparing* items can beat about $n \log_2 n$ comparisons in the worst case. The argument is short. There are $n!$ possible orders. Each yes/no comparison can at best halve the possibilities. So you need at least $\log_2(n!)$ of them, which is roughly $n \log_2 n - 1.44n$. For five items that's $\log_2 120 \approx 6.9$, so at least 7.
+
+But that's a limit on *comparing*. If your keys are small integers, don't compare; count. **Counting sort** tallies each value. **Radix sort** applies a stable counting pass to each digit, least significant first, which is exactly the several-passes trick from above:
+
+```python
+def radix_sort(xs):
+    """Non-negative integers, one byte at a time."""
+    shift, top = 0, max(xs, default=0)
+    while top >> shift:
+        buckets = [[] for _ in range(256)]
+        for x in xs:
+            buckets[(x >> shift) & 255].append(x)       # appending keeps it stable
+        xs = [x for b in buckets for x in b]
+        shift += 8
+    return xs
+
+print(radix_sort([70_000, 3, 512, 258, 3, 99]))
+```
+```text
+[3, 3, 99, 258, 512, 70000]
+```
+
+That's $O(n \cdot \text{digits})$. In a compiled language on millions of fixed-width integers, radix sort can beat everything else. In Python the built-in wins because it runs in C.
+
+#### Do You Need to Sort at All?
+
+- Just the largest or smallest: `max`, `min`. $O(n)$.
+- The top $k$: `heapq.nlargest(k, xs)`. For the top 10 of a million floats, 12 ms against 211 ms for sorting everything.
+- The median or the $k$-th item: quickselect (Section 21). $O(n)$ expected.
+- Just grouping equal things: a dictionary. $O(n)$.
+
+> [!CAUTION]
+> **A comparison must be consistent.** If your ordering says A before B, B before C and C before A, the result is garbage in Python and can be a crash elsewhere. The usual culprit is NaN, which is neither less than, greater than nor equal to anything. Filter NaNs out before sorting floats.
+
+> **Try It Yourself (8 mins):** (a) Sort `["b10", "a2", "b9", "a10"]` so that the numbers count as numbers. (b) Sort words by length, longest first, with ties in alphabetical order. (c) How many comparisons must any comparison sort make, at minimum, for 10 items? (`math.log2(math.factorial(10))`.) (d) Why must each pass of radix sort be stable? Show what breaks with `[21, 12, 11]` if it isn't.
+
+### 20. Two Pointers, Sliding Windows and Prefix Sums
+
+Three small techniques turn an enormous number of nested loops into single passes. All rest on the same question: **what did I already learn that I'm about to compute again?**
+
+#### Two Pointers
+
+On sorted data, a pointer at each end can rule out many pairs with one comparison. Find two numbers that sum to a target:
+
+```python
+def pair_with_sum(xs, target):              # xs is sorted
+    i, j = 0, len(xs) - 1
+    while i < j:
+        total = xs[i] + xs[j]
+        if total == target:
+            return xs[i], xs[j]
+        if total < target:
+            i += 1                          # xs[i] is too small even with the biggest left
+        else:
+            j -= 1                          # xs[j] is too big even with the smallest left
+    return None
+
+print(pair_with_sum([1, 3, 4, 6, 8, 11], 10))
+```
+```text
+(4, 6)
+```
+
+The comments *are* the proof. When the total is too small, `xs[i]` has just been paired with the largest remaining partner and still fell short, so it can't be part of any answer. Discard it forever. $n$ discards at most, so $O(n)$.
+
+#### Sliding Window
+
+For questions about a *stretch* of a sequence, keep a window with two edges. Move the right edge to take things in; move the left edge to restore the rule when it breaks. Longest stretch without a repeated character:
+
+```python
+def longest_unique(text):
+    last_seen, left, best = {}, 0, ""
+    for right, ch in enumerate(text):
+        if last_seen.get(ch, -1) >= left:   # ch is already inside the window
+            left = last_seen[ch] + 1
+        last_seen[ch] = right
+        if right - left + 1 > len(best):
+            best = text[left:right + 1]
+    return best
+
+print(longest_unique("abcabcbb"), longest_unique("sliding window"))
+```
+```text
+abc g windo
+```
+
+It looks as if it might be quadratic, but both edges only ever move right. Each crosses the text once, so the total is $O(n)$. That's an amortized argument, the same kind as Section 7's.
+
+The technique needs one property: making the window smaller must never break the rule. "No repeats" qualifies. "Sum is at most 100" qualifies only if nothing is negative.
+
+#### Prefix Sums
+
+If you'll be asked for many range totals, add up once and subtract forever after. Let `p[i]` be the sum of the first `i` items. Then the sum of `xs[a:b]` is `p[b] - p[a]`:
+
+```python
+from itertools import accumulate
+
+riders = [12, 30, 25, 8, 14, 40, 33]
+p = [0, *accumulate(riders)]
+print(p)
+print("days 2-4:", p[5] - p[2], " whole week:", p[7] - p[0])
+```
+```text
+[0, 12, 42, 67, 75, 89, 129, 162]
+days 2-4: 47  whole week: 162
+```
+
+The leading zero isn't decoration. It makes "from the beginning" work without a special case, just like a sentinel.
+
+Combine prefix sums with a hash table and you can count stretches that sum to exactly $k$, even with negative numbers: at each position, ask how many earlier prefixes equal `current - k`.
+
+```python
+from collections import Counter
+
+def stretches_summing_to(xs, k):
+    seen, total, found = Counter([0]), 0, 0
+    for x in xs:
+        total += x
+        found += seen[total - k]
+        seen[total] += 1
+    return found
+
+print(stretches_summing_to([3, 4, -7, 1, 6, 7], 7))
+```
+```text
+5
+```
+
+The mirror image, a **difference array**, handles many range *updates*: to add 5 to days 2 through 4, add 5 at index 2, subtract 5 at index 5, and take a running total at the end.
+
+If the values change between questions, prefix sums go stale. A **Fenwick tree** or **segment tree** does both updates and range sums in $O(\log n)$. File the names away until you need them.
+
+> **Try It Yourself (10 mins):** (a) List the stretches counted in the last example. (b) Given non-negative numbers, find the *shortest* stretch whose sum is at least `t`. (c) Bookings are `(first_day, last_day)`, inclusive, over 7 days: (0, 2), (1, 4), (4, 6). Use a difference array to get the number of active bookings each day.
+
+### 21. Recursion, Backtracking and Divide and Conquer
+
+Recursion scares people because they try to follow it all the way down. Don't. Use the **leap of faith**: assume the function already works on smaller inputs, and just write the step that uses it. It's induction again. You need three things: a case small enough to answer directly, a step that makes the problem smaller, and a way to build the answer from the smaller answers.
+
+#### Backtracking: Trying Everything, Tidily
+
+Many puzzles come down to a series of choices. **Backtracking** makes a choice, explores what follows, *undoes the choice*, and tries the next one. Here are all the ways to place $n$ chess queens so that none attacks another, one row at a time:
+
+```python
+def queens(n):
+    cols, diag, anti, placed, out = set(), set(), set(), [], []
+
+    def place(row):
+        if row == n:
+            out.append(placed[:])                     # copy! placed keeps changing
+            return
+        for c in range(n):
+            if c in cols or row - c in diag or row + c in anti:
+                continue                              # prune: this can't work
+            cols.add(c); diag.add(row - c); anti.add(row + c); placed.append(c)
+            place(row + 1)
+            cols.remove(c); diag.remove(row - c); anti.remove(row + c); placed.pop()
+
+    place(0)
+    return out
+
+print(queens(4), [len(queens(n)) for n in range(1, 9)])
+```
+```text
+[[1, 3, 0, 2], [2, 0, 3, 1]] [1, 0, 0, 2, 10, 4, 40, 92]
+```
+
+Everything depends on **pruning**. For $n = 8$ there are 16.8 million ways to put one queen in each row; checking conflicts early skips nearly all of them. The shape *choose, recurse, un-choose* works for Sudoku, crosswords, seating charts and generating combinations. Two bugs account for most of the misery: forgetting to undo something, and saving a reference to the working list instead of a copy.
+
+#### Divide and Conquer
+
+Split the problem into independent parts, solve each, combine. Merge sort is the poster child. When the parts are half-sized and combining is linear, you get $O(n \log n)$. When you can throw one part away entirely, it's even better. **Quickselect** finds the $k$-th smallest item by partitioning like quicksort and then visiting only the side that contains the answer:
+
+```python
+import random
+
+def kth_smallest(xs, k):                              # k = 0 is the minimum
+    while True:
+        pivot = random.choice(xs)
+        less = [x for x in xs if x < pivot]
+        same = xs.count(pivot)
+        if k < len(less):
+            xs = less
+        elif k < len(less) + same:
+            return pivot
+        else:
+            k -= len(less) + same
+            xs = [x for x in xs if x > pivot]
+
+print(kth_smallest([9, 1, 8, 2, 7, 3, 6], 3))
+```
+```text
+6
+```
+
+On average each round discards a good chunk of what's left, so the work is like $n + n/2 + n/4 + \cdots$, which is $O(n)$. You found the median without sorting.
+
+#### When Recursion Bites
+
+- **Depth.** Python stops at about 1,000 nested calls by default. A recursive walk down a 100,000-node chain will fail. Use an explicit stack (a list) or restructure, as our quicksort did.
+- **Repeated work.** If different branches solve the *same* smaller problem, the tree explodes for no reason. That's not divide and conquer any more. It's the opening scene of dynamic programming, in Section 23.
+
+> **Try It Yourself (10 mins):** (a) Write `subsets(xs)` with backtracking: for each item, leave it out, then put it in. How many results for $n$ items? (b) Rewrite the recursive `depth(t) = 1 + max(depth(left), depth(right))` with an explicit stack. (c) A method splits a problem of size $n$ into three half-sized parts with linear combining work. Is that faster or slower than $O(n^2)$?
+
+### 22. Greedy Algorithms (And When They Lie)
+
+A **greedy** algorithm makes the choice that looks best right now and never reconsiders. When it works, it's short, fast and beautiful. When it doesn't, it's short, fast and *plausible*, which is worse than crashing.
+
+#### One That Works
+
+You have one meeting room and a pile of requests. Fit in as many meetings as you can. What should you pick first: the earliest start? The shortest? The one with the fewest conflicts? All three can fail. The right rule is **the one that ends first**:
+
+```python
+def most_meetings(meetings):
+    chosen, free_at = [], float("-inf")
+    for start, end in sorted(meetings, key=lambda m: m[1]):
+        if start >= free_at:
+            chosen.append((start, end))
+            free_at = end
+    return chosen
+
+print(most_meetings([(1, 4), (3, 5), (0, 6), (5, 7), (3, 9), (6, 10), (8, 11)]))
+```
+```text
+[(1, 4), (5, 7), (8, 11)]
+```
+
+**Why it's right: the exchange argument.** Take any best possible schedule. Swap its first meeting for the one that ends earliest overall. That one ends no later than what it replaced, so it can't collide with the rest, and the count hasn't changed. So some best schedule starts with the greedy choice. Repeat for what remains. That's the standard proof for greedy algorithms: *show that you can trade someone's optimal choice for the greedy one without losing anything.*
+
+#### One That Doesn't
+
+Make change with the fewest coins by always taking the biggest that fits:
+
+```python
+def greedy_change(coins, amount):
+    out = []
+    for c in sorted(coins, reverse=True):
+        while amount >= c:
+            out.append(c)
+            amount -= c
+    return out
+
+print(greedy_change([1, 5, 10, 25], 63))      # fine
+print(greedy_change([1, 3, 4], 6))            # not fine
+```
+```text
+[25, 25, 10, 1, 1, 1]
+[4, 1, 1]
+```
+
+For 6 cents with coins of 1, 3 and 4, greedy uses three coins. Two 3s would do. US coins happen to be designed so that greedy works. An arbitrary set isn't, and nothing in the code warns you.
+
+#### Telling Them Apart
+
+- **Try to break it.** Write the brute-force oracle and let Hypothesis look for a counterexample. If greedy is wrong, it usually fails on something tiny.
+- **Try to prove it** with an exchange argument. If you get stuck, the place you got stuck often *is* the counterexample.
+- **Know the famous successes:** interval scheduling by earliest end, minimum spanning trees, Dijkstra with non-negative weights, Huffman codes for compression, and filling a knapsack when you may take *fractions* of items.
+- **Know the famous failures:** the whole-item knapsack, coin change in general, and visiting many places by always going to the nearest one next.
+
+> [!NOTE]
+> **Wrong can still be useful.** A greedy answer that's usually within a few percent of the best may be exactly what you need when the exact answer is out of reach. Just label it as an approximation, to yourself and to your users.
+
+> **Try It Yourself (8 mins):** (a) Find three meetings where "shortest first" picks fewer than the maximum. (b) Find a set where "earliest start first" does badly. (c) Use `find` from Hypothesis, or a loop, to get the smallest amount where greedy fails for coins 1, 5, 8.
+
+### 23. Dynamic Programming I: From Recursion to a Table
+
+Dynamic programming has a scary name (Richard Bellman later wrote that he picked it partly so the people funding him wouldn't notice it was mathematics) and a simple idea: **solve each subproblem once and write down the answer.** If you can write the slow recursive version, you're most of the way there.
+
+We'll take coin change, which greedy just got wrong, through four steps. Use the same four steps every time.
+
+#### Step 1: Say What a Subproblem Is, in Words
+
+> `fewest(a)` = the smallest number of coins that adds up to exactly `a`.
+
+That sentence is the hardest part and the most valuable. If you can't finish it, you aren't ready to code.
+
+#### Step 2: Write the Recursion
+
+The last coin is *some* coin `c`. Before it, we'd made `a - c` in the best possible way. We don't know which `c`, so try them all:
+
+$$
+\text{fewest}(a) = 1 + \min_{c \le a} \text{fewest}(a - c), \qquad \text{fewest}(0) = 0
+$$
+
+```python
+from math import inf
+
+calls = 0
+def fewest(coins, a):
+    global calls
+    calls += 1
+    if a == 0:
+        return 0
+    return 1 + min((fewest(coins, a - c) for c in coins if c <= a), default=inf)
+
+print(fewest([1, 3, 4], 6), "coins,", calls, "calls")
+calls = 0
+print(fewest([1, 3, 4], 25), "coins,", calls, "calls")
+```
+```text
+2 coins, 24 calls
+7 coins, 229970 calls
+```
+
+Correct, and exploding. But there are only 26 *different* questions being asked in that second run, `fewest(0)` through `fewest(25)`. They're just being asked over and over.
+
+#### Step 3: Remember the Answers
+
+This is **memoization**. One line, and the explosion is gone:
+
+```python
+from functools import cache
+
+def fewest_memo(coins, amount):
+    @cache
+    def go(a):
+        if a == 0:
+            return 0
+        return 1 + min((go(a - c) for c in coins if c <= a), default=inf)
+    return go(amount)
+
+print(fewest_memo((1, 3, 4), 25), fewest_memo((1, 5, 8), 200))
+```
+```text7 25
+7 25
+```
+
+**The cost of any DP** is the number of distinct subproblems times the work for each. Here that's $\text{amount} \times \text{coins}$.
+
+#### Step 4: Turn It Into a Table
+
+The memo version still recurses, so a big amount hits Python's depth limit. Since `fewest(a)` depends only on smaller amounts, just fill them in from small to large. While you're there, record *which* choice won, so you can recover the coins themselves:
+
+```python
+def make_change(coins, amount):
+    best, last = [0] + [inf] * amount, [None] * (amount + 1)
+    for a in range(1, amount + 1):
+        for c in coins:
+            if c <= a and best[a - c] + 1 < best[a]:
+                best[a], last[a] = best[a - c] + 1, c
+    if best[amount] == inf:
+        return None
+    out = []
+    while amount:                         # follow the choices back
+        out.append(last[amount])
+        amount -= last[amount]
+    return out
+
+print(make_change([1, 3, 4], 6), make_change([5, 8], 7), make_change([1, 5, 8], 15))
+```
+```text
+[3, 3] None [5, 5, 5]
+```
+
+#### How to Recognize a DP Problem
+
+Two signs, and you need both:
+
+- **Overlapping subproblems:** the recursion keeps asking the same questions. (If it doesn't, plain divide and conquer is enough.)
+- **Optimal substructure:** the best answer is built from best answers to smaller parts. Shortest routes have this. *Longest* routes without repeating a stop don't, because the two halves can interfere with each other.
+
+The wording helps too: "fewest," "longest," "how many ways," "is it possible," with a sequence of choices where earlier ones affect later ones only through some small summary. That summary is your subproblem.
+
+> **Try It Yourself (10 mins):** (a) You climb stairs one or two at a time. How many ways are there to climb 10? Write the sentence, the recursion and the loop. (b) Count the *ways* to make 6 from coins 1, 3, 4, where order doesn't matter. Why must the loop over coins be on the outside? (c) Fill in the `best` table for coins 1, 3, 4 by hand up to 8.
+
+### 24. Dynamic Programming II: Two Classics
+
+Two more DPs, because they're the two shapes you'll meet most: "take it or leave it," and "line up two sequences."
+
+#### The Knapsack: Take It or Leave It
+
+You have a weight limit and a list of items, each with a weight and a value. Which ones do you take? It's also "which features fit in this sprint?" and "which files go in this 25 MB email?"
+
+**The sentence:** `best[w]` = the most value possible with total weight at most `w`, using the items seen so far. For each new item, either leave it (nothing changes) or take it (add its value to the best for the remaining weight).
+
+```python
+def knapsack(items, limit):
+    best, takes = [0] * (limit + 1), []
+    for weight, value in items:
+        take = [False] * (limit + 1)
+        for w in range(limit, weight - 1, -1):        # downward, so an item is used once
+            if best[w - weight] + value > best[w]:
+                best[w], take[w] = best[w - weight] + value, True
+        takes.append(take)
+    chosen, w = [], limit
+    for i in reversed(range(len(items))):             # which ones did we take?
+        if takes[i][w]:
+            chosen.append(i)
+            w -= items[i][0]
+    return best[limit], chosen[::-1]
+
+items = [(3, 30), (4, 50), (5, 60), (2, 15)]          # (weight, value)
+print(knapsack(items, 8))
+```
+```text
+(90, [0, 2])
+```
+
+Take items 0 and 2: weight 8, value 90. Greedy by value per pound would start with item 1 (12.5 per pound), add item 0, and stop at 80.
+
+**Why loop downward?** Going down, `best[w - weight]` still describes the world *before* this item. Going up, it might already include this item, and you'd be taking it twice. (If unlimited copies are allowed, going up is exactly what you want.)
+
+The cost is $O(n \cdot \text{limit})$. That looks polynomial, but `limit` is a *number*, not a size: add one digit to it and the work goes up tenfold. The honest name is **pseudo-polynomial**, and it's why knapsack still counts as a hard problem (Section 37).
+
+#### Edit Distance: Lining Up Two Sequences
+
+How many single-character changes turn "kitten" into "sitting"? That number, the **edit distance** (or Levenshtein distance), powers spelling correction and fuzzy search, and its relatives compare DNA and compute file diffs.
+
+**The sentence:** `d[i][j]` = the fewest edits that turn the first `i` letters of `a` into the first `j` letters of `b`.
+
+Look at the *last* step. Either you deleted the last letter of `a`, or inserted the last letter of `b`, or matched the two last letters (free if they're equal, one edit if not):
+
+$$
+d_{i,j} = \min \begin{cases} d_{i-1,j} + 1 & \text{delete} \\ d_{i,j-1} + 1 & \text{insert} \\ d_{i-1,j-1} + [a_i \ne b_j] & \text{match or replace} \end{cases}
+$$
+
+```python
+def edit_table(a, b):
+    d = [[i + j if i * j == 0 else 0 for j in range(len(b) + 1)]
+         for i in range(len(a) + 1)]                  # edges: all deletes or all inserts
+    for i in range(1, len(a) + 1):
+        for j in range(1, len(b) + 1):
+            d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1,
+                          d[i - 1][j - 1] + (a[i - 1] != b[j - 1]))
+    return d
+
+def edit_script(a, b):
+    d, i, j, out = edit_table(a, b), len(a), len(b), []
+    while i or j:
+        if i and j and d[i][j] == d[i - 1][j - 1] + (a[i - 1] != b[j - 1]):
+            i, j = i - 1, j - 1
+            if a[i] != b[j]:
+                out.append(f"{a[i]}->{b[j]}")
+        elif i and d[i][j] == d[i - 1][j] + 1:
+            i -= 1
+            out.append(f"delete {a[i]}")
+        else:
+            j -= 1
+            out.append(f"insert {b[j]}")
+    return out[::-1]
+
+print(edit_table("kitten", "sitting")[-1][-1], edit_script("kitten", "sitting"))
+```
+```text
+3 ['k->s', 'e->i', 'insert g']
+```
+
+![Grid of edit distances between kitten, down the side, and sitting, across the top, with the cells on the best path outlined, ending at 3 in the bottom right corner](figures/edit_distance.svg)
+*Figure 10. The whole table for "kitten" and "sitting." Each cell depends only on the cells above, to the left, and diagonally between. The outlined path is the answer read backward.*
+
+Each row needs only the row before it, so if you want the number and not the script, two rows (or one, with care) are enough. You'll use the one-row version in Section 30.
+
+#### When Your DP Is Wrong
+
+Print the table for a tiny case and compare it with one you filled in by hand. The bug is nearly always in the first row, the first column, or the order in which you fill cells. The question to ask is: *when I compute this cell, is everything it needs already final?*
+
+> **Try It Yourself (12 mins):** (a) Compute the edit distance between "cat" and "cart," and between "flaw" and "lawn," by hand. (b) The **longest common subsequence** of "ABCBDAB" and "BDCABA" has length 4. Write the sentence and the recursion, then code it. (c) Change `knapsack` so each item can be used any number of times. What's the best value for the same items at limit 8?
+
+### 25. Finding Text in Text
+
+How do you find a pattern of length $m$ in a text of length $n$? The obvious way tries every starting position and compares, which is usually fast and occasionally awful: searching for "aaaab" in a million a's takes about $n \cdot m$ steps.
+
+#### First: Use What You Have
+
+`pattern in text` and `text.find(pattern)` run well-tuned C code that avoids the worst case. For patterns with structure, use the `re` module. For searching files, `grep` and `ripgrep`. The reason to learn how it works is that the *ideas* turn up in other places.
+
+#### KMP: Never Look Back
+
+The Knuth–Morris–Pratt algorithm notices that when a match fails partway, you already know the letters you just read. You matched them! So work out in advance: *if I've matched this much and then fail, how much of that is also a fresh start?*
+
+For each prefix of the pattern, `back[i]` is the length of the longest proper prefix that's also a suffix. For "abab" that's 2: the ending "ab" could be the start of a new match.
+
+```python
+def kmp_table(p):
+    back, k = [0] * len(p), 0
+    for i in range(1, len(p)):
+        while k and p[i] != p[k]:
+            k = back[k - 1]               # fall back to a shorter fresh start
+        k += p[i] == p[k]
+        back[i] = k
+    return back
+
+def kmp_find(text, p):
+    """Every position where a non-empty p occurs, overlaps included."""
+    back, k, out = kmp_table(p), 0, []
+    for i, ch in enumerate(text):
+        while k and ch != p[k]:
+            k = back[k - 1]
+        k += ch == p[k]
+        if k == len(p):
+            out.append(i - k + 1)
+            k = back[k - 1]
+    return out
+
+print(kmp_table("ababc"), kmp_find("ababababc", "ababc"), kmp_find("aaaa", "aa"))
+```
+```text
+[0, 0, 1, 2, 0] [4] [0, 1, 2]
+```
+
+The text pointer never moves backward, so this works on a stream you can't rewind. The total is $O(n + m)$: `k` goes up by at most one per character, and every fallback brings it down, so there can't be more fallbacks than characters. (Amortized reasoning, third appearance.)
+
+#### Rabin–Karp: Compare Fingerprints
+
+The other big idea is to compare *hashes*. Hash the pattern, hash each window of the text, and look closely only when they agree. The trick is a **rolling hash**, which slides one character along in constant time. Treat the window as a number in some base: subtract the digit leaving on the left, shift, and add the digit arriving on the right.
+
+```python
+def rabin_karp(text, p, base=257, mod=(1 << 61) - 1):
+    n, m = len(text), len(p)
+    if m == 0 or m > n:
+        return []
+    lead = pow(base, m - 1, mod)          # weight of the leftmost character
+    want = have = 0
+    for i in range(m):
+        want = (want * base + ord(p[i])) % mod
+        have = (have * base + ord(text[i])) % mod
+    out = []
+    for i in range(n - m + 1):
+        if have == want and text[i:i + m] == p:      # always verify a hash match
+            out.append(i)
+        if i + m < n:
+            have = ((have - ord(text[i]) * lead) * base + ord(text[i + m])) % mod
+    return out
+
+print(rabin_karp("ababababc", "ababc"), rabin_karp("aaaa", "aa"))
+```
+```text
+[4] [0, 1, 2]
+```
+
+Rolling hashes shine when you're looking for *many* patterns of the same length at once (put their hashes in a set), finding duplicated passages, or splitting files into chunks for backup tools that store each distinct chunk only once.
+
+#### Know These by Name
+
+- **Aho–Corasick:** a trie plus KMP's fallback idea; finds thousands of patterns in one pass.
+- **Suffix arrays:** all the endings of a text, sorted. Then finding any substring is a binary search.
+- **Inverted index:** word → list of documents. It's how search engines work, and it's mostly a dictionary.
+
+> [!NOTE]
+> **"Character" is slippery.** Python strings are sequences of Unicode code points, and what a person sees as one letter may be several. "é" can be stored two ways that look identical and compare unequal. Normalize (`unicodedata.normalize("NFC", s)`) before you compare text from different sources.
+
+> **Try It Yourself (8 mins):** (a) Compute `kmp_table("aabaaab")` by hand, then check. (b) Use `kmp_table` to find the shortest string that, repeated, makes "abcabcabc." (Hint: length minus the last table entry.) (c) Is "cdeab" a rotation of "abcde"? Answer with a single substring search.
+
+### 26. Graphs: Order, Cycles and Negative Weights
+
+A graph is dots and lines: things, and connections between things. *The "Pro Enough" Guide to Discrete Math* (Sections 28 to 31) introduces them gently, including breadth-first search, depth-first search and Dijkstra's algorithm. Here's the recap, and then two problems that guide didn't work through.
+
+- **Store it** as a dictionary or list of neighbor lists. A full grid of yes/no entries is only worth it for small or very dense graphs.
+- **BFS** uses a queue and finds the fewest hops. **DFS** uses a stack or recursion and reveals structure. Both visit everything in $O(V + E)$, for $V$ dots and $E$ lines.
+- **Dijkstra** uses a heap and finds the cheapest route when no cost is negative.
+
+> [!TIP]
+> **Mark things as seen when you *add* them to the BFS queue, not when you take them out.** Otherwise the same dot can be queued many times, and a big graph quietly eats your memory.
+
+#### Topological Order: What Has to Come First?
+
+Tasks depend on other tasks. Courses have prerequisites, packages need libraries, spreadsheet cells refer to cells. A **topological order** lists everything so that each item comes after whatever it depends on. It exists exactly when there's no cycle.
+
+Kahn's algorithm is what you'd do on a whiteboard. Do anything with no unmet prerequisites. Cross it off. See what that unlocks.
+
+```python
+from collections import deque
+
+def topo_order(needs):
+    """needs[x] = things x depends on. Returns (order, stuck)."""
+    waiting = {x: set(ds) for x, ds in needs.items()}
+    for ds in needs.values():
+        for d in ds:
+            waiting.setdefault(d, set())
+    unlocks = {x: [] for x in waiting}
+    for x, ds in waiting.items():
+        for d in ds:
+            unlocks[d].append(x)
+    ready = deque(sorted(x for x, ds in waiting.items() if not ds))
+    order = []
+    while ready:
+        d = ready.popleft()
+        order.append(d)
+        for x in sorted(unlocks[d]):
+            waiting[x].remove(d)
+            if not waiting[x]:
+                ready.append(x)
+    return order, sorted(set(waiting) - set(order))
+
+print(topo_order({"serve": ["plate"], "plate": ["pasta", "sauce"],
+                  "pasta": ["boil"], "sauce": ["chop"]}))
+print(topo_order({"a": ["b"], "b": ["c"], "c": ["b"]}))
+```
+```text
+(['boil', 'chop', 'pasta', 'sauce', 'plate', 'serve'], [])
+([], ['a', 'b', 'c'])
+```
+
+If anything is left over, it's in a cycle or waiting on one, and you get a useful error message for free. Python has this built in as `graphlib.TopologicalSorter`, which can also hand out ready tasks in batches for parallel work.
+
+Topological order is also dynamic programming in disguise. Process items in that order and each one's prerequisites are already final, so "longest chain of dependencies" (the critical path of a project) takes a single pass.
+
+#### Negative Weights: Bellman–Ford
+
+Dijkstra assumes that adding a step never makes a route cheaper. If some edges are *negative* (a rebate, a downhill stretch that recharges a battery), it can finalize an answer too soon. **Bellman–Ford** makes no such assumption. It just improves every edge, again and again:
+
+```python
+from math import inf
+
+def bellman_ford(n, edges, source):
+    dist = [inf] * n
+    dist[source] = 0
+    for _ in range(n - 1):
+        changed = False
+        for u, v, w in edges:
+            if dist[u] + w < dist[v]:
+                dist[v], changed = dist[u] + w, True
+        if not changed:
+            return dist
+    if any(dist[u] + w < dist[v] for u, v, w in edges):
+        raise ValueError("a loop with negative total cost is reachable")
+    return dist
+
+print(bellman_ford(4, [(0, 1, 4), (0, 2, 5), (2, 1, -3), (1, 3, 2)], 0))
+```
+```text
+[0, 2, 5, 4]
+```
+
+**Why $n - 1$ rounds?** A cheapest route needs at most $n - 1$ edges, and after round $k$ every route of up to $k$ edges has been accounted for. If something *still* improves after that, there's a loop that gets cheaper every time you go around it, so "cheapest" has no answer. That detection is often the reason to use the algorithm. It's $O(VE)$, far slower than Dijkstra, so use it only when you need it.
+
+> **Try It Yourself (10 mins):** (a) Give a build order for `{"app": ["ui", "db"], "ui": ["core"], "db": ["core"], "core": []}`. Is there more than one? (b) Run Dijkstra by hand on the Bellman–Ford example above. What answer does it finalize for dot 1, and what's the truth? (c) In a BFS on a grid maze, what are the dots and lines? Write a function that returns the fewest steps from `S` to `E`.
+
+### 27. A*, Spanning Trees and Flow
+
+Three more graph tools: one you'll write in Part 4, one you can now build in ten lines, and one you should recognize even if you never implement it.
+
+#### A*: Dijkstra With a Sense of Direction
+
+Dijkstra explores in all directions equally, like a puddle spreading. If you're going east, that wastes half the effort. **A\*** (say "A star") adds a guess: explore next the place with the smallest *cost so far plus estimated cost to go*.
+
+```python
+import heapq
+
+def grid_search(grid, start, goal, guess):
+    """Fewest steps from start to goal, plus how many cells were expanded."""
+    cost, heap, expanded = {start: 0}, [(guess(start, goal), 0, start)], 0
+    while heap:
+        _, g, (r, c) = heapq.heappop(heap)
+        if g > cost[r, c]:
+            continue                                  # stale entry
+        expanded += 1
+        if (r, c) == goal:
+            return g, expanded
+        for nr, nc in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)):
+            if (0 <= nr < len(grid) and 0 <= nc < len(grid[0]) and grid[nr][nc] != "#"
+                    and g + 1 < cost.get((nr, nc), float("inf"))):
+                cost[nr, nc] = g + 1
+                heapq.heappush(heap, (g + 1 + guess((nr, nc), goal), g + 1, (nr, nc)))
+    return None, expanded
+
+field = ["." * 40 for _ in range(40)]
+no_guess = lambda a, b: 0
+blocks = lambda a, b: abs(a[0] - b[0]) + abs(a[1] - b[1])
+print("Dijkstra", grid_search(field, (20, 5), (20, 30), no_guess))
+print("A*      ", grid_search(field, (20, 5), (20, 30), blocks))
+```
+```text
+Dijkstra (25, 821)
+A*       (25, 26)
+```
+
+Same answer, a small fraction of the work. (An empty field is the friendliest case there is. Walls shrink the advantage.)
+
+The guess has one rule: **never overestimate.** An optimistic guess (called **admissible**) keeps the answer exactly right. Straight-line distance at top speed qualifies: no real route can beat it. If the guess also never drops by more than the cost of a step (**consistent**), each place is settled once, just as in Dijkstra. Guess zero everywhere and you *have* Dijkstra. Guess too high and you get a fast answer that may be wrong.
+
+#### Minimum Spanning Tree: Connect Everything Cheaply
+
+Connect all the buildings with the least total cable. Kruskal's algorithm is greedy, and for once greed is provably right: take edges from cheapest to dearest, skipping any that would join two things already connected. That's a union-find question.
+
+```python
+def spanning_tree(n, edges):
+    parent = list(range(n))
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    kept = []
+    for cost, a, b in sorted(edges):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[ra] = rb
+            kept.append((cost, a, b))
+    return kept
+
+tree = spanning_tree(5, [(4, 0, 1), (1, 1, 2), (3, 0, 2), (7, 2, 3), (2, 3, 4), (6, 1, 4)])
+print(tree, "total", sum(cost for cost, _, _ in tree))
+```
+```text
+[(1, 1, 2), (2, 3, 4), (3, 0, 2), (6, 1, 4)] total 12
+```
+
+The Discrete Math guide has the proof (the *cut property*) and Prim's alternative, which grows one tree outward with a heap.
+
+#### Flow, in Outline
+
+A network of pipes, each with a capacity. How much can get from source to destination? The **maximum flow** idea: find any route with room left, push as much as fits, and repeat. The clever part is that you may also push flow *backward* along a pipe that's in use, which means "undo some of that and reroute it."
+
+The famous theorem is **max-flow min-cut**: the most you can push equals the total capacity of the narrowest bottleneck separating the two ends. So finding the maximum also finds you the weak point.
+
+You'll seldom be asked about pipes. You'll be asked to assign drivers to shifts, reviewers to papers, or to find the fewest links whose failure would split a network. Those are flow problems in costume. When you recognize one, use a library, such as NetworkX in Python or OR-Tools for big ones.
+
+| You want | Use | Cost |
+| :--- | :--- | :--- |
+| Fewest hops | BFS | $O(V + E)$ |
+| Cheapest route, no negatives | Dijkstra | $O((V+E) \log V)$ |
+| …and you know where the goal is | A* | same worst case, usually far less |
+| Cheapest route, negatives allowed | Bellman–Ford | $O(VE)$ |
+| Every pair, small dense graph | Floyd–Warshall | $O(V^3)$ |
+| Valid order, or find a cycle | topological sort | $O(V + E)$ |
+| Connect all, cheapest | Kruskal or Prim | $O(E \log V)$ |
+| Assignments, bottlenecks | max flow | use a library |
+
+> **Try It Yourself (10 mins):** (a) On a grid where diagonal steps are allowed at the same cost as straight ones, `blocks` is no longer admissible. Give a pair of cells that shows it, and a guess that works. (b) Which edges did `spanning_tree` reject above, and why? (c) You must match 3 people to 3 tasks, each person doing one task they're qualified for. Describe the flow network.
