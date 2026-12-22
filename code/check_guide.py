@@ -71,7 +71,7 @@ def main():
         if extract and kept:
             (HERE / "sections").mkdir(exist_ok=True)
             (HERE / "sections" / f"s{sec:02d}.py").write_text(
-                f'"""Section {sec}: {m[2]} (listings from the guide)."""\n' + "\n".join(kept))
+                f'"""Section {sec}: {m[2].replace(chr(92), "")} (listings from the guide)."""\n' + "\n".join(kept))
     if "--fill" in sys.argv:                      # paste real output over what's there
         text = GUIDE.read_text()
         for old, new in fills:
