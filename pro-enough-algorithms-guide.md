@@ -77,13 +77,11 @@ It isn't a finished subject, either. A 2025 paper by Ran Duan and colleagues bea
 
 ```mermaid
 flowchart LR
-    A["State the problem: inputs, outputs, limits"] --> B["Write the simple, slow, correct version"]
-    B --> C["Estimate: will it survive real sizes?"]
+    B["Simple, slow, correct version"] --> C{"Fast enough for real sizes?"}
     C -->|"yes"| D["Ship it"]
-    C -->|"no"| E["Rearrange the data or skip repeated work"]
-    E --> F["Test against the slow version"]
-    F --> G["Measure"]
-    G --> C
+    C -->|"no"| E["Rearrange data, skip repeated work"]
+    E --> F["Test against slow version, measure"]
+    F --> C
 ```
 *Figure 1. The working loop. The slow version isn't a waste of time: it becomes the referee for the fast one.*
 
@@ -249,6 +247,7 @@ A ratio near 2 means linear or close to it. Near 4 means quadratic. Near 8 means
 Here's the experiment that changes how people think about data structures. `code/c/memory.c` adds up the same 16.8 million numbers four ways. Every version is $O(n)$ and does the same additions. Only the *order in memory* changes:
 
 ![Bar chart of nanoseconds per item for four ways to sum the same numbers: array in order is fastest, linked list with shuffled nodes is slowest by a factor of about a thousand](figures/memory_order.svg)
+
 *Figure 2. Same additions, same big-O, about a thousandfold spread. Best of five runs on an M5 Max; the scale is logarithmic.*
 
 The reason is **cache**. Main memory is slow and far away, so the processor keeps recently used data in small, fast memories nearby. Data moves in chunks called **cache lines** (128 bytes on this Mac, 64 on most PCs). Walk through an array in order and each trip to memory brings the next several items along for free; the hardware also notices the pattern and fetches ahead. Follow pointers to random places and nearly every step is a fresh trip, and the processor can't even start the next one until the current pointer arrives.
@@ -332,7 +331,7 @@ def zones_ok(xs, pivot, low, i, high):
 
 Drop `assert zones_ok(xs, pivot, low, i, high)` at the top of the loop, run a few hundred random inputs, then take it out, since it makes each pass $O(n)$. If you do nothing else from this section, write the invariant as a one-line comment above any loop you had to think about. Your reviewers will thank you, and one of them will be you.
 
-> **Try It Yourself (8 mins):** (a) State an invariant for the loop `m = xs[0]; for x in xs[1:]: m = max(m, x)`. (b) In `partition3`, change the `>` branch so that it also does `i += 1`. Find a three-item list that breaks it with pivot 5. (c) Euclid's algorithm keeps one thing the same on every pass. What? Why does it stop?
+> **Try It Yourself (8 mins):** (a) State an invariant for the loop `m = xs[0]; for x in xs[1:]: m = max(m, x)`. (b) In `partition3`, change the `>` branch so that it also does `i += 1`. Find a three-item list that ends up out of order with pivot 5. (c) Euclid's algorithm keeps one thing the same on every pass. What? Why does it stop?
 
 ### 6. Testing Against the Slow Version
 
@@ -403,7 +402,7 @@ Sometimes even the slow version is hard to write. Check **properties** instead:
 > [!TIP]
 > **Keep values small on purpose.** Lists of random 64-bit integers almost never contain duplicates, so they never test your duplicate handling. `st.integers(0, 5)` finds bugs that huge ranges miss.
 
-> **Try It Yourself (10 mins):** (a) Write two properties that together fully pin down "returns the $k$ smallest items of a list, sorted." (b) Use `find` to get the smallest list where Section 5's broken `partition3` (with the extra `i += 1`) leaves a small item to the right of a big one. (c) Trace `best_run_fixed` on `[2, -3, 4, -1, 2, -5, 3]`, writing down `here` and `best` at each step.
+> **Try It Yourself (10 mins):** (a) Write two properties that together fully pin down "returns the $k$ smallest items of a list, sorted." (b) Use `find` to get the smallest list that Section 5's broken `partition3` (with the extra `i += 1`) leaves out of order for pivot 0. (c) Trace `best_run_fixed` on `[2, -3, 4, -1, 2, -5, 3]`, writing down `here` and `best` at each step.
 
 ## Part 2: The Structures
 
@@ -454,6 +453,7 @@ Adding a fixed amount gives quadratic copying: double $n$, quadruple the work. D
 A nice way to see it is prepayment. Charge every append three coins: one to write itself, and two saved. By the time the array is full, the half that arrived since the last growth has saved enough coins to move everybody.
 
 ![Two step plots of total copies against number of appends: adding ten slots at a time curves upward steeply while doubling stays below the line 2n](figures/growth.svg)
+
 *Figure 3. Total copying as a list grows. Fixed-size growth curves away; doubling stays under $2n$.*
 
 The factor doesn't have to be 2. Any constant factor above 1 gives the same guarantee, with a different balance of wasted room and copying. CPython grows by roughly an eighth, which wastes less memory.
@@ -790,6 +790,7 @@ for load in (0.25, 0.5, 0.67, 0.8, 0.9, 0.95):
 Fine, fine, fine, cliff. Occupied slots clump together, and a clump grows faster the bigger it gets, because anything that lands anywhere in it extends it. So tables resize well before they're full. CPython's dict resizes at two-thirds.
 
 ![Line chart of probes per failed lookup against load factor: linear probing, a solid line with round markers, shoots up past 80 percent full, while chaining, a dashed line with square markers, rises gently](figures/load_factor.svg)
+
 *Figure 5. Measured probes for a missing key. Linear probing is excellent until about 70 to 80 percent full, then falls off a cliff. Chaining degrades gently but pays for a pointer hop at every step.*
 
 #### What Real Tables Do
@@ -853,6 +854,7 @@ A **binary heap** is a binary tree with one rule: **every parent is less than or
 The delightful part is the storage. Fill the tree level by level with no gaps, and you can lay it out in a plain array with no pointers. The children of slot $i$ are at $2i+1$ and $2i+2$, and the parent is at $(i-1)//2$.
 
 ![A seven-node heap drawn as a tree above the same seven values in a row of array slots, with each tree node labeled by its array index](figures/heap.svg)
+
 *Figure 6. One heap, two views. The array is the real thing; the tree is how you think about it.*
 
 #### Push and Pop
@@ -950,6 +952,7 @@ The AVL rule: **at every node, the heights of the two sides differ by at most on
 The repair is called a **rotation**. It changes which node is on top without disturbing the left-to-right order:
 
 ![Two small trees side by side: on the left, node y above x with subtrees A, B and C; on the right, x above y with the same subtrees in the same left-to-right order](figures/rotation.svg)
+
 *Figure 7. A rotation. Reading left to right you get A, x, B, y, C both before and after, so the search order survives. Only the heights change.*
 
 Here's the whole thing:
@@ -1414,7 +1417,8 @@ print(quicksort([5, 2, 9, 2, 7]))
 ```
 
 ![Log-log plot of comparisons against list size: insertion sort rises twice as steeply as merge sort, quicksort and Python's built-in sort, which run close together near the n log n line](figures/sort_comparisons.svg)
-*Figure 9. Comparisons counted on shuffled lists. On a log-log plot, a steeper line means a worse power of $n$. The built-in sort is close to the theoretical minimum.*
+
+*Figure 9. Comparisons counted on shuffled lists. On a log-log plot, a steeper line means a worse power of $n$. Merge sort and the built-in sort lie almost on top of each other, close to the theoretical minimum.*
 
 | Sort | Worst | Typical | Extra space | Stable? | Remember it for |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -1798,7 +1802,7 @@ def fewest_memo(coins, amount):
 
 print(fewest_memo((1, 3, 4), 25), fewest_memo((1, 5, 8), 200))
 ```
-```text7 25
+```text
 7 25
 ```
 
@@ -1923,6 +1927,7 @@ print(edit_table("kitten", "sitting")[-1][-1], edit_script("kitten", "sitting"))
 ```
 
 ![Grid of edit distances between kitten, down the side, and sitting, across the top, with the cells on the best path outlined, ending at 3 in the bottom right corner](figures/edit_distance.svg)
+
 *Figure 10. The whole table for "kitten" and "sitting." Each cell depends only on the cells above, to the left, and diagonally between. The outlined path is the answer read backward.*
 
 Each row needs only the row before it, so if you want the number and not the script, two rows (or one, with care) are enough. You'll use the one-row version in Section 31.
@@ -2103,11 +2108,11 @@ print(bellman_ford(4, [(0, 1, 4), (0, 2, 5), (2, 1, -3), (1, 3, 2)], 0))
 
 > **Try It Yourself (10 mins):** (a) Give a build order for `{"app": ["ui", "db"], "ui": ["core"], "db": ["core"], "core": []}`. Is there more than one? (b) Run Dijkstra by hand on the Bellman–Ford example above. What answer does it finalize for dot 1, and what's the truth? (c) In a BFS on a grid maze, what are the dots and lines? Write a function that returns the fewest steps from `S` to `E`.
 
-### 27. A*, Spanning Trees and Flow
+### 27. A\*, Spanning Trees and Flow
 
 Three more graph tools: one you'll write in Part 4, one you can now build in ten lines, and one you should recognize even if you never implement it.
 
-#### A*: Dijkstra With a Sense of Direction
+#### A\*: Dijkstra With a Sense of Direction
 
 Dijkstra explores in all directions equally, like a puddle spreading. If you're going east, that wastes half the effort. **A\*** (say "A star") adds a guess: explore next the place with the smallest *cost so far plus estimated cost to go*.
 
@@ -2187,7 +2192,7 @@ You'll seldom be asked about pipes. You'll be asked to assign drivers to shifts,
 | :--- | :--- | :--- |
 | Fewest hops | BFS | $O(V + E)$ |
 | Cheapest route, no negatives | Dijkstra | $O((V+E) \log V)$ |
-| …and you know where the goal is | A* | same worst case, usually far less |
+| …and you know where the goal is | A\* | same worst case, usually far less |
 | Cheapest route, negatives allowed | Bellman–Ford | $O(VE)$ |
 | Every pair, small dense graph | Floyd–Warshall | $O(V^3)$ |
 | Valid order, or find a cycle | topological sort | $O(V + E)$ |
@@ -2218,6 +2223,7 @@ flowchart TD
 The plan is Figure 1's loop, for real: build the simplest correct version, measure, change *one* thing, check that the answers didn't change, measure again.
 
 ![Map of Port Ellery with bus lines in gray and one trip highlighted: walking parts dotted in orange, riding parts solid in blue, with the start marked by a circle and the end by a star](figures/city_map.svg)
+
 *Figure 12. Port Ellery. The highlighted trip is the one printed at the end of this section.*
 
 #### Choosing the Representation
@@ -2396,7 +2402,7 @@ Version 0 scans every open stop to find the earliest. That's Section 12's job de
                 arr = leg.deps[i] + leg.run
 ```
 
-#### Change 3: A* for "Which Way?"
+#### Change 3: A\* for "Which Way?"
 
 What's a guess that never overestimates? No vehicle or walker in the city moves faster than some top speed in a straight line. Measure that speed from the data (it's 9.29 meters per second, on an express) and the guess is distance divided by top speed.
 
@@ -2412,6 +2418,7 @@ def route_v3(city, source, target, start, speed):
 Computing the speed from the data rather than typing in "about 9" is a correctness decision. If someone adds a faster line next year, a hard-coded guess would silently start overestimating, and the router would silently start returning second-best trips.
 
 ![Two maps of the same trip: on the left Dijkstra has settled stops in every direction around the start; on the right A star has settled a smaller region stretched toward the goal](figures/settled.svg)
+
 *Figure 13. Stops settled for one trip: small dots for untouched, filled markers for settled, a circle for the start and a star for the goal.*
 
 #### The Results
@@ -2428,13 +2435,13 @@ v3  + A*                402 us    1.42 ms       327.5
 Three observations worth more than the numbers:
 
 - **The biggest win came first,** from the most obvious waste. It usually does.
-- **A* settled about half as many stops,** not one-thirtieth as it did in the empty field of Section 27. Real networks force detours, and most buses go nowhere near top speed, so the guess is timid. Expect a factor of two or three from A*, not a miracle.
+- **A\* settled about half as many stops,** not one-thirtieth as it did in the empty field of Section 27. Real networks force detours, and most buses go nowhere near top speed, so the guess is timid. Expect a factor of two or three from A\*, not a miracle.
 - **Each change was safe because it was alone.** The tests ran after each one. If you change three things and the answer goes wrong, you have three suspects.
 
 > [!TIP]
 > **Keep the old versions in the repository** while you're working. They cost nothing, they're your referees, and "it's 13 times faster" is only a fact if you can still run what it's faster than.
 
-> **Try It Yourself (10 mins):** (a) A rider wants to *arrive by* 9:00 and leave as late as possible. How would you change the search? (b) Double the top speed in `route_v3`. Is the answer still right? Is it faster or slower? What if you halve it? (c) Why does the A* version keep both `arr + guess(v)` and `arr` in each heap entry?
+> **Try It Yourself (10 mins):** (a) A rider wants to *arrive by* 9:00 and leave as late as possible. How would you change the search? (b) Double the top speed in `route_v3`. Is the answer still right? Is it faster or slower? What if you halve it? (c) Why does the A\* version keep both `arr + guess(v)` and `arr` in each heap entry?
 
 ### 31. Search as You Type
 
@@ -2708,7 +2715,7 @@ Buses can't go back in time. So put *every* departure of the day in one array, s
 
 It's simple and elegant, it passes every test, and in Python it's **eight times slower than what we had**: 3.22 ms against 402 µs.
 
-What went wrong? Nothing. It reads *every* departure in the city during your trip, thousands of them, most on the far side of town. A* never looks at those. The scan's advantage is that each look is nearly free: consecutive entries in one flat array, just what caches love. But in Python, "one flat array" is a list of pointers to tuples of pointers to integers. The interpreter's overhead buries the benefit.
+What went wrong? Nothing. It reads *every* departure in the city during your trip, thousands of them, most on the far side of town. A\* never looks at those. The scan's advantage is that each look is nearly free: consecutive entries in one flat array, just what caches love. But in Python, "one flat array" is a list of pointers to tuples of pointers to integers. The interpreter's overhead buries the benefit.
 
 #### Same Algorithm, Real Arrays
 
@@ -2733,9 +2740,10 @@ connection scan in Python       3.22 ms    11.2 ms
 connection scan in C            62.5 us     248 us
 ```
 
-Fifty times faster than its Python twin. To be fair, that isn't a verdict on the *algorithm*: A* in C would be much faster too. (Our C version also returns only the arrival time, not the route.) The lesson is that an algorithm, a language and a memory layout are one package, and you have to measure the package.
+Fifty times faster than its Python twin. To be fair, that isn't a verdict on the *algorithm*: A\* in C would be much faster too. (Our C version also returns only the arrival time, not the route.) The lesson is that an algorithm, a language and a memory layout are one package, and you have to measure the package.
 
 ![Horizontal bar chart on a log scale of median time per trip for six versions of the router, from version 0 at the top to the C scan at the bottom, each bar labeled with its time](figures/scoreboard.svg)
+
 *Figure 14. The whole story, on a logarithmic scale. The hatched bars are the connection scan.*
 
 #### The Bug That Wasn't Wrong
@@ -2831,6 +2839,7 @@ print(f"{len(seen.bits) // 1000} KB, {seen.k} hashes, "
 About ten bits per item for a 1% error rate, however long the items are. Databases put one in front of each file on disk: "is this key in here?" If it says no, that's a slow disk read avoided. The catch is that you can't remove items (turning off a bit might erase someone else), and if you add far more than you planned for, nearly everything looks present.
 
 ![Line chart of false positive rate against bits per item for a Bloom filter, falling in a straight line on a log scale, with measured points sitting on the predicted curve](figures/bloom.svg)
+
 *Figure 15. Every extra five bits or so per item cuts the false alarms about tenfold. Markers are measured; the line is theory.*
 
 #### HyperLogLog: Counting a Crowd by Its Luckiest Member
@@ -3012,7 +3021,7 @@ Nine points means 40,320 orders to check. Twenty would mean over $10^{17}$. The 
 Don't start from the structures. Start from the **questions you'll ask, and how often**. Write them down with rough counts: "look up by ID, constantly; insert, sometimes; list in date order, once a day." Then pick what makes the frequent questions cheap.
 
 ```mermaid
-flowchart TD
+flowchart LR
     A{"What do you ask most?"} -->|"by position"| B["Dynamic array"]
     A -->|"is it there? what goes with it?"| C["Hash table"]
     A -->|"next, nearest, range"| D{"Does it change often?"}
@@ -3117,7 +3126,7 @@ Don't stare, and don't start changing things at random. First decide which probl
 | Loops forever | Nothing shrinks on some branch; `low = mid` |
 | Keys vanish from a dictionary | A key changed after insertion; `__eq__` without a matching `__hash__` |
 | Right on small inputs, wrong on large | Integer overflow (C, Java), float rounding, or a greedy choice that only usually works |
-| Shortest path isn't shortest | Negative edges; A* guess too high; stale heap entries not skipped |
+| Shortest path isn't shortest | Negative edges; A\* guess too high; stale heap entries not skipped |
 | DP is off by a little | First row or column; fill order; item reused because the loop goes up |
 | Changes from run to run | Depends on set order, unseeded randomness, or threads |
 
@@ -3143,3 +3152,437 @@ Pick one of these and build it, with an oracle and a benchmark: a text editor's 
 That's the real definition of pro enough. Not that you remember how to delete from an AVL tree, but that when something is slow or wrong, you know which question to ask next.
 
 > **Try It Yourself (10 mins):** This function is meant to return the items that appear in both lists, without repeats, in the order of the first. It's slow *and* it has a bug. Find both. `def common(a, b, out=[]): [out.append(x) for x in a if x in b and x not in out]; return out`
+
+## Appendix A: The "Pro Enough" Algorithms Cheat Sheet
+
+### How Big Is Too Big?
+
+Rough sizes that finish in about a second in plain Python. Compiled code handles 20 to 100 times more work.
+
+| Growth | Largest comfortable $n$ | Typical method |
+| :--- | :--- | :--- |
+| $O(n!)$ | 9 or 10 | try every order |
+| $O(2^n)$ | about 20 | try every subset |
+| $O(n^3)$ | about 200 | three nested loops |
+| $O(n^2)$ | a few thousand | every pair, simple DP |
+| $O(n \log n)$ | about a million | sort, heap |
+| $O(n)$ | several million | one pass |
+| $O(\log n)$ | anything | binary search |
+
+### Python: What to Type
+
+| Job | Code | Cost |
+| :--- | :--- | :--- |
+| Stack | `s = []; s.append(x); s.pop()` | $O(1)$ |
+| Queue | `q = deque(); q.append(x); q.popleft()` | $O(1)$ |
+| Last $k$ items | `deque(maxlen=k)` | $O(1)$ each |
+| Seen before? | `x in some_set` | $O(1)$ expected |
+| Count things | `Counter(xs)`; `.most_common(k)` | $O(n)$; $O(n \log k)$ |
+| Group things | `d = defaultdict(list); d[key].append(x)` | $O(n)$ |
+| Smallest next | `heapq.heappush(h, x)`; `heapq.heappop(h)` | $O(\log n)$ |
+| Top $k$ | `heapq.nlargest(k, xs, key=f)` | $O(n \log k)$ |
+| Merge sorted streams | `heapq.merge(a, b, c)` | $O(\log k)$ each |
+| First index with `xs[i] >= v` | `bisect_left(xs, v)` | $O(\log n)$ |
+| First index with `xs[i] > v` | `bisect_right(xs, v)` | $O(\log n)$ |
+| Sort by two fields | `sorted(xs, key=lambda x: (-x.score, x.name))` | $O(n \log n)$ |
+| Running totals | `[0, *accumulate(xs)]` | $O(n)$ |
+| Remember results | `@functools.cache` | per distinct call |
+| Dependency order | `graphlib.TopologicalSorter(needs).static_order()` | $O(V + E)$ |
+| Sorted and changing | `SortedDict`, `SortedList` (sortedcontainers) | about $O(\log n)$ |
+
+### Hidden Loops (Things That Look Like One Step)
+
+| Looks innocent | Really costs | Instead |
+| :--- | :--- | :--- |
+| `x in some_list` | $O(n)$ | a set |
+| `xs.pop(0)`, `xs.insert(0, x)` | $O(n)$ | `deque` |
+| `s += piece` in a loop | up to $O(n)$ each | collect, then `"".join(parts)` |
+| `xs[1:]` in a recursive call | $O(n)$ | pass an index |
+| `min(xs)` in a loop | $O(n)$ | a heap |
+| `sorted(xs)` in a loop | $O(n \log n)$ | sort once, or `insort` |
+| `del xs[i]` while filtering | $O(n)$ | build a new list |
+
+### Templates
+
+| Technique | Skeleton |
+| :--- | :--- |
+| Boundary search | `while lo < hi: mid = (lo+hi)//2;` if test: `hi = mid`, else `lo = mid+1` |
+| Sliding window | for each right edge: add it; while the rule is broken: remove left, advance left |
+| BFS | queue; mark as seen when *adding*; pop, visit neighbors |
+| DFS, no recursion | stack; pop; skip if seen; push neighbors |
+| Dijkstra | heap of `(cost, node)`; pop; skip if stale; relax neighbors |
+| Backtracking | choose; recurse; un-choose; copy when saving |
+| DP | sentence, recursion, `@cache`, table, trace back |
+| Greedy | sort by the right key; take if it fits; *prove it or test it* |
+| Union-find | `find` with path halving; link the small root under the big one |
+
+### Sorting at a Glance
+
+| Need | Use |
+| :--- | :--- |
+| Nearly anything | the library sort |
+| Ties must keep their order | a stable one (Python and JavaScript always are) |
+| Small integers | counting or radix sort |
+| Doesn't fit in memory | external merge sort |
+| Only the middle or the $k$-th | quickselect |
+
+### Before You Say "Done"
+
+- Empty, one item, all equal, sorted, reversed, negatives, duplicates.
+- Compared with a brute-force version on small random inputs.
+- Doubling test on realistic data.
+- One comment stating the invariant.
+
+## Appendix B: The "Pro Enough" Glossary
+
+### A
+
+- **A\* (A star):** Shortest-path search that adds an optimistic estimate of the remaining cost to focus the exploration.
+- **Abseil:** Google's open-source C++ library, home of the original Swiss tables.
+- **Adjacency list:** A graph stored as a list of neighbors for each vertex.
+- **Admissible:** Describes an A\* estimate that never overestimates the true remaining cost.
+- **Advent of Code:** A yearly December set of small programming puzzles.
+- **Aho–Corasick:** An algorithm that finds many patterns in one pass, using a trie with fallback links.
+- **Algorithm:** A precise, finite recipe for turning inputs into outputs.
+- **Amdahl's law:** The overall speedup is limited by the part you didn't speed up.
+- **Amortized cost:** Average cost per operation over a whole sequence, guaranteed, with rare expensive steps paid for by cheap ones.
+- **Array:** Equal-sized slots side by side in memory, reachable by index in one step.
+- **`array.array`:** A Python standard-library type that stores plain numbers contiguously.
+- **AVL tree:** A binary search tree that keeps the heights of each node's two sides within one of each other.
+
+### B
+
+- **B-tree:** A balanced search tree with many keys per node; the standard database index.
+- **Backtracking:** Exploring choices one at a time and undoing each before trying the next.
+- **Bellman–Ford:** A shortest-path algorithm that allows negative weights and detects negative loops.
+- **BFS (Breadth-First Search):** Exploring a graph in rings, nearest first, using a queue.
+- **Big-O:** Notation for how cost grows with input size, ignoring constant factors.
+- **Binary search:** Finding a boundary in ordered data by halving the range each step.
+- **`bisect`:** Python's binary search module.
+- **Bloom filter:** A compact set that can say "definitely not" or "probably."
+- **BST (Binary Search Tree):** A tree with smaller keys to the left and larger keys to the right of every node.
+- **Bucket:** A slot, or small group of items, that a hash or grid cell maps to.
+
+### C
+
+- **Cache:** A small fast store of recently used data, in hardware or in software.
+- **Cache line:** The chunk in which data moves between memory and the processor's cache, commonly 64 or 128 bytes.
+- **Chaining:** Handling hash collisions by keeping a list in each slot.
+- **Codeforces:** A competitive programming site with regular contests.
+- **Collision:** Two keys that hash to the same slot.
+- **Compare-and-swap:** An atomic processor instruction that updates a value only if it hasn't changed.
+- **Connection Scan Algorithm:** Transit routing by one pass over all departures in time order.
+- **Consistent:** Describes an A\* estimate that never drops by more than the cost of the step taken.
+- **Counting sort:** Sorting small integers by tallying how many there are of each.
+- **`cProfile`:** Python's built-in profiler.
+- **CP-SAT:** The constraint solver in OR-Tools.
+- **CSES Problem Set:** A free collection of classic algorithm problems.
+- **`ctypes`:** Python's built-in way to call functions in C libraries.
+- **Cut property:** The cheapest edge crossing any split of a graph belongs to some minimum spanning tree.
+
+### D
+
+- **DAG (Directed Acyclic Graph):** A graph with one-way edges and no cycles.
+- **Damerau distance:** Edit distance that also counts swapping two neighbors as one edit.
+- **Data structure:** A way of arranging data so that certain questions are cheap.
+- **Deque:** A double-ended queue; fast at both ends.
+- **DFS (Depth-First Search):** Exploring a graph by going as deep as possible, then backing up.
+- **Difference array:** Storing changes between neighbors so that a range update takes two steps.
+- **Differential testing:** Checking one implementation against another on many inputs.
+- **Dijkstra's algorithm:** Cheapest paths from one source when no edge is negative.
+- **Divide and conquer:** Splitting a problem into independent parts, solving each, and combining.
+- **Doubling test:** Doubling the input and reading the growth from the time ratio.
+- **DP (Dynamic Programming):** Solving each overlapping subproblem once and storing the answer.
+- **Dynamic array:** An array that grows by copying itself into a bigger block; Python's `list`.
+
+### E
+
+- **Edit distance (Levenshtein distance):** The fewest insertions, deletions and replacements that turn one string into another.
+- **Exchange argument:** Proving a greedy choice safe by swapping it into an optimal solution.
+- **External merge sort:** Sorting data bigger than memory by writing sorted runs and merging them.
+
+### F
+
+- **Fenwick tree:** An array-based structure for changing values and range sums, both in logarithmic time.
+- **FIFO (First In, First Out):** Queue order. In routing: leaving later never gets you there earlier.
+- **Floyd–Warshall:** All-pairs shortest paths in cubic time.
+- **Floyd's cycle finding:** Detecting a loop with one slow and one fast walker.
+- **Free-threaded Python:** Builds of CPython without the global interpreter lock.
+
+### G
+
+- **GIL (Global Interpreter Lock):** The lock that lets only one thread run Python code at a time in standard builds.
+- **Graph:** Things (vertices) and connections between them (edges).
+- **`graphlib`:** Python's topological sorting module.
+- **Greedy algorithm:** One that always takes the best-looking next step and never reconsiders.
+- **GTFS (General Transit Feed Specification):** A widely used format for publishing transit timetables.
+
+### H
+
+- **Hash flooding:** An attack that sends many colliding keys to slow a server down.
+- **Hash function:** A function that turns a key into a scrambled-looking integer.
+- **Hash table:** A structure that finds keys by computing where they should be.
+- **hashbrown:** The Swiss-table crate behind Rust's standard `HashMap`.
+- **Heap:** A tree, stored in an array, in which every parent comes before its children.
+- **`heapq`:** Python's heap module.
+- **Heapsort:** Sorting by building a heap and repeatedly removing the top.
+- **Heuristic:** A rule that usually helps but isn't guaranteed; also the estimate used by A\*.
+- **Huffman coding:** A greedy method that gives common symbols shorter codes.
+- **HyperLogLog:** A tiny structure that estimates how many distinct items it has seen.
+- **Hypothesis:** Python's property-based testing library.
+
+### I
+
+- **Insertion sort:** Sliding each item into place among those already sorted.
+- **Interval scheduling:** Choosing the most non-overlapping intervals; solved by earliest finish.
+- **Introsort:** Quicksort that switches to heapsort if recursion gets too deep.
+- **Intrusive list:** A linked list whose pointers live inside the stored objects.
+- **Invariant:** A statement that stays true every time a loop or operation completes.
+- **Inverted index:** A map from each word to the documents that contain it.
+
+### K
+
+- **k-d tree:** A tree that splits points by alternating coordinates, for nearest-neighbor searches.
+- **Kadane's algorithm:** A one-pass method for the contiguous run with the largest sum.
+- **Kahn's algorithm:** Topological sorting by repeatedly removing items with no unmet needs.
+- **KMP (Knuth–Morris–Pratt):** Substring search that never moves backward in the text.
+- **Knapsack problem:** Choosing items to maximize value within a weight limit.
+- **Kruskal's algorithm:** Building a spanning tree by adding the cheapest edges that join separate pieces.
+
+### L
+
+- **Las Vegas algorithm:** Always right, with a running time that depends on chance.
+- **Lazy deletion:** Marking entries as dead and discarding them when they surface.
+- **LeetCode, NeetCode:** Sites for practicing interview-style problems.
+- **LIFO (Last In, First Out):** Stack order.
+- **Linear probing:** On a collision, trying the next slot, then the next.
+- **Linked list:** Nodes that each point to the next one.
+- **Load factor:** How full a hash table is: items divided by slots.
+- **Lock-free:** Built so that no thread can block the others by holding a lock.
+- **Longest common subsequence:** The longest sequence that appears in order, not necessarily contiguously, in two strings.
+- **LRU (Least Recently Used):** A cache policy that evicts whatever has gone unused longest.
+- **LSM tree (Log-Structured Merge tree):** Storage that writes sorted files and merges them in the background.
+
+### M
+
+- **Master theorem:** A shortcut for the cost of divide-and-conquer recurrences.
+- **Max-flow min-cut:** The most that can flow equals the capacity of the tightest bottleneck.
+- **Memoization:** Caching a function's results by its arguments.
+- **Merge sort:** Splitting in half, sorting each half, and merging.
+- **Monte Carlo algorithm:** Fixed running time, with a small chance of a wrong answer.
+- **MST (Minimum Spanning Tree):** The cheapest set of edges that connects everything.
+
+### N
+
+- **NaN (Not a Number):** A floating-point value that isn't equal to anything, itself included, and breaks sorting.
+- **NetworkX:** A Python library of graph algorithms.
+- **Node:** One element of a linked structure. In graphs, another word for vertex.
+- **NP:** Yes/no problems whose "yes" answers can be checked in polynomial time.
+- **NP-complete:** NP-hard and also in NP.
+- **NP-hard:** At least as hard as everything in NP; no fast method is known for all inputs.
+- **NumPy:** Python's library for fast arrays of numbers.
+
+### O
+
+- **Open addressing:** Handling collisions by finding another slot in the same array.
+- **Optimal substructure:** The best answer is built from best answers to smaller parts.
+- **OR-Tools:** Google's open-source optimization library.
+- **Oracle:** A trusted, usually slow, implementation used to check a fast one.
+- **`OrderedDict`:** A Python dictionary with cheap reordering, handy for LRU caches.
+- **Overlapping subproblems:** The same smaller questions coming up repeatedly.
+
+### P
+
+- **P:** Problems solvable in polynomial time.
+- **Partition:** Rearranging items around a pivot.
+- **Path halving:** Pointing nodes at their grandparents while climbing in union-find.
+- **Pattern-defeating quicksort:** A hybrid quicksort that copes with common awkward patterns; used by Go.
+- **Pivot:** The item that quicksort or quickselect splits around.
+- **Powersort:** A near-optimal rule for the order in which to merge runs; used in CPython's sort.
+- **Prefix sum:** The running total up to each position; differences give range sums.
+- **Prim's algorithm:** Growing a spanning tree outward from one vertex.
+- **Priority queue:** A collection from which the most urgent item comes out first.
+- **Probe:** One slot examined during a hash table lookup.
+- **Property-based testing:** Generating many inputs and checking general rules rather than single examples.
+- **Pruning:** Abandoning a branch of a search as soon as it can't succeed.
+- **Pseudo-polynomial:** Polynomial in a number's value but not in its number of digits.
+
+### Q
+
+- **Queue:** First in, first out.
+- **Quickselect:** Finding the $k$-th smallest item by partitioning and keeping one side.
+- **Quicksort:** Partitioning around a pivot and sorting each side.
+
+### R
+
+- **R-tree:** A tree of nested rectangles for spatial data.
+- **Rabin–Karp:** Substring search that compares rolling hashes.
+- **Radix sort:** Sorting numbers digit by digit with a stable pass for each.
+- **Radix tree:** A trie with single-child chains merged into one edge.
+- **Recurrence:** An equation giving the cost at size $n$ in terms of smaller sizes.
+- **Red-black tree:** A balanced search tree with looser rules than AVL; common in standard libraries.
+- **Redis:** An in-memory data store that uses hash tables, skip lists and HyperLogLog.
+- **Relax:** To improve a tentative distance using one edge.
+- **Ring buffer:** A fixed array used as a queue that wraps around.
+- **ripgrep:** A fast command-line text search tool.
+- **Rolling hash:** A hash that can slide along by one item in constant time.
+- **Rotation:** A local rearrangement that changes a tree's heights but not its order.
+- **Run:** A stretch of data that's already sorted.
+
+### S
+
+- **Segment tree:** A tree over ranges that supports updates and range questions in logarithmic time.
+- **Sentinel:** A dummy element that removes edge cases.
+- **SipHash:** The keyed hash Python uses for strings and bytes.
+- **Skip list:** A sorted linked list with randomly chosen express lanes.
+- **Sliding window:** A moving stretch of a sequence, updated at its edges.
+- **`sortedcontainers`:** A Python package of sorted lists, dictionaries and sets.
+- **Spatial hashing:** Bucketing points by grid cell.
+- **SQLite:** A small embedded database that stores everything in one file.
+- **Stable sort:** One that keeps equal items in their original order.
+- **Stack:** Last in, first out.
+- **Suffix array:** All the endings of a text, in sorted order.
+- **Swiss table:** A hash table design that checks groups of slots at once with vector instructions.
+
+### T
+
+- **`timeit`:** Python's built-in micro-benchmark tool.
+- **Timsort:** A stable merge sort that exploits existing runs; the basis of Python's sort.
+- **Tombstone:** A marker left where a hash table entry was deleted.
+- **Topological order:** An ordering in which everything comes after what it depends on.
+- **Trie:** A tree in which each edge is a character and each path is a prefix.
+- **TSP (Traveling Salesman Problem):** Finding the shortest round trip through every point.
+- **Two pointers:** Moving two indexes through data so that each step rules something out.
+- **2-opt:** Improving a route by reversing stretches of it.
+
+### U
+
+- **Union-find (disjoint-set):** A structure that tracks which items are in the same group.
+- **`uv`:** A fast Python package and project manager.
+
+### V
+
+- **Vertex:** A point in a graph.
+
+### W
+
+- **Worst case:** The most a method can cost on any input of a given size.
+
+## Appendix C: Where to Learn More
+
+### Books
+
+- **Aditya Bhargava, *Grokking Algorithms* (Manning, 2nd edition):** illustrated and very gentle. The best first book if this guide felt fast.
+- **Steven Skiena, *The Algorithm Design Manual* (Springer, 3rd edition):** practical and opinionated. The second half is a catalog of problems you can look yours up in.
+- **Tim Roughgarden, *Algorithms Illuminated* (Omnibus Edition):** clear explanations of why things work, at an undergraduate pace.
+- **Cormen, Leiserson, Rivest and Stein, *Introduction to Algorithms* (MIT Press, 4th edition):** the standard reference, known as CLRS. Rigorous and huge. Look things up in it; few people read it straight through.
+- **Robert Sedgewick and Kevin Wayne, *Algorithms* (Addison-Wesley, 4th edition):** strong on implementation, in Java.
+- **Jon Bentley, *Programming Pearls* (Addison-Wesley, 2nd edition):** short essays on thinking clearly about small programs. Old and still delightful.
+- **Donald Knuth, *The Art of Computer Programming* (Addison-Wesley):** the deep end. Volume 3 covers sorting and searching.
+
+### Free Online
+
+- **Jeff Erickson, *Algorithms* ([algorithms.wtf](http://algorithms.wtf)):** a complete, witty university textbook under CC BY 4.0. Superb on recursion and dynamic programming.
+- **Pat Morin, *Open Data Structures* ([opendatastructures.org](https://opendatastructures.org/)):** careful, readable, and free to reuse.
+- **Sergey Slotin, *Algorithms for Modern Hardware* ([en.algorithmica.org/hpc](https://en.algorithmica.org/hpc/)):** what caches and vector instructions do to everything you learned.
+- **MIT OpenCourseWare 6.006 (Spring 2020):** full lectures, notes and problem sets for a first course.
+- **VisuAlgo ([visualgo.net](https://visualgo.net/)):** animations of most structures in this guide. Watch the rotations.
+- **CPython's own notes:** `Objects/listsort.txt` in the source tree explains Python's sort in friendly prose. The comments at the top of `Objects/dictobject.c` do the same for dictionaries.
+
+### Practice
+
+- **Exercism ([exercism.org](https://exercism.org/)):** free exercises with mentoring, in dozens of languages.
+- **CSES Problem Set ([cses.fi/problemset](https://cses.fi/problemset/)):** a well-chosen ladder of classic problems.
+- **LeetCode, NeetCode, Codeforces, Advent of Code:** see Section 39.
+
+### Papers Worth Trying
+
+- **"Connection Scan Algorithm"** (Dibbelt, Pajor, Strasser and Wagner; arXiv 1703.05997) for the full version of Section 34.
+- **"Round-Based Public Transit Routing"** (Delling, Pajor and Werneck) for routing that also minimizes changes.
+- **"Breaking the Sorting Barrier for Directed Single-Source Shortest Paths"** (Duan and others, 2025; arXiv 2504.17033). Hard going, but the introduction is readable and shows that the subject is still moving.
+
+### Elsewhere in This Series
+
+*The "Pro Enough" Guide to Discrete Math* (proofs, recurrences, graphs), *Python* (the language and its profiler), *C* and *Rust* (memory layout and ownership), *Creating & Managing Databases* (B-tree indexes at work), *Compiler Design* (parsing, graphs and register allocation), *Modern GPU Design* (when one processor isn't enough), and *Mathematical Proofs* (for invariants with the gloves off).
+
+## Appendix D: Answers to the Try It Yourself Problems
+
+**§1.** (a) $n(n-1)/2$; for $n = 4$ that's 6. (b) Only `dup_pairs`. (c) $(252, 105) \to (105, 42) \to (42, 21) \to (21, 0)$, so 21.
+
+**§2.** The list column grows roughly in proportion to $n$; the set column stays flat. `0 in xs` is fast because 0 is the first item, so the scan stops at once. Best case and worst case are different questions.
+
+**§3.** (a) $O(nm)$. (b) $O(\log n)$. (c) $O(n^2)$: copies of length $1 + 2 + \cdots + n$. (CPython can sometimes extend in place, but don't rely on it.) (d) $O(n \log n)$; use `min(xs)`, which is $O(n)$. (e) Five times the input is 25 times the work: about 50 s.
+
+**§4.** (a) Ratios near 2: linear, or $n \log n$. (b) After the first call the list is already sorted, so you time the easy case. Use `sorted(xs)`, or sort a fresh copy each time; both now include the cost of making a copy. (c) Depends on your machine; on ours it was about a thousand.
+
+**§5.** (a) *`m` is the largest of the items looked at so far.* (b) `[9, 5, 9]` stays `[9, 5, 9]`; `[5, 9, 1]` becomes `[5, 1, 9]`. (c) The greatest common divisor of the pair never changes. The second number gets strictly smaller and can't go below 0.
+
+**§6.** (a) The output equals `sorted(output)`, has $k$ items (or all of them, if there are fewer), and equals the first $k$ of the sorted input. That last one is really an oracle; without it, say: *the output's items all come from the input, counting duplicates, and nothing left behind is smaller than the largest item returned.* (b) `[1, 0, 1]`. (c) `here`: 2, −1, 4, 3, 5, 0, 3. `best`: 2, 2, 4, 4, 5, 5, 5.
+
+**§7.** (a) 15: growing at sizes 1, 2, 4 and 8. (b) At the boundary, alternating append and pop resizes every time. Shrink to half only when it's a quarter full. (c) `xs[i] = xs[-1]; xs.pop()`.
+
+**§8.** (a) `prev = None`; while `head`: `head[1], prev, head = prev, head, head[1]`; return `prev`. (Python evaluates the right side first, but assigns left to right, so `head[1]` has to be set before `head` moves.) (b) `slow = fast = head`; while `fast and fast[1]`: move `slow` one step and `fast` two; return `True` if `slow is fast`. Otherwise return `False` at the end. (c) Once both are in the loop, the gap between them shrinks by exactly one per step, so it must reach zero.
+
+**§9.** (a) When full, write at `head`, then advance `head` by one and leave `count` alone. (b) Each item is pushed twice and popped twice at most, whatever the order of operations. (c) `deque([3, 4, 5], maxlen=3)`.
+
+**§10.** (a) 3 → slot 3, 11 → 4, 19 → 5, and 4 → 6 (4 and 5 are taken). (b) Both 19 and 4: each search starts at or passes through slot 4, finds it empty, and gives up. (c) `def __contains__(self, key): return self._find(key)[1]`.
+
+**§11.** (a) The word's letters in sorted order: `"".join(sorted(word))`. (b) Otherwise equal objects would usually have different hashes, and lookups would silently fail. An error now beats a mystery later. (c) For each `x`, check whether `target - x` is in the set of numbers seen so far, *then* add `x`.
+
+**§12.** (a) The first is valid. The second isn't: 4 has a child 3. (b) `[2, 3, 5, 7, 4, 9]`. (c) Push until the heap holds `k`; after that, call `heapq.heappushpop(h, x)` for each item. (d) A max-heap of the smaller half and a min-heap of the larger half, with sizes within one of each other. The median is at one or both tops.
+
+**§13.** (a) Inserting 4 unbalances the root, 5. It's a zigzag (left, then right), so it takes two rotations. The result has 3 on top, with 2 (over 1) on the left, and 5 (over 4 and 8) on the right. (b) Walk down with `best = None`: if `t.key <= x`, set `best = t.key` and go right; otherwise go left. (c) It's the next key in order, so replacing with it keeps everything sorted. The largest key on the left works equally well.
+
+**§14.** (a) $100^5 = 10^{10}$, so 5 levels; a binary tree needs 34. (b) The five keys are 10, 20, 25, 30, 40; the middle one, 25, moves up. (c) `d.peekitem(d.bisect_left(8 * 60 + 15))` gives `(500, 'B')`, since 08:15 is 495. Check that the index is in range first.
+
+**§15.** (a) 8: the root, t, to, te, tea, ten, i, in. (b) Walk down letter by letter and remember the last position where `node.word` was true. (c) A hash of the whole text tells you nothing about its prefixes. You can look up each prefix separately, longest first.
+
+**§16.** (a) Two groups: {0, 1, 2, 3} and {4, 5}. Repeating any of the four changes nothing. (b) Number the cells, union each `#` with its `#` neighbors to the right and below, and count the distinct `find` results among `#` cells. (c) Stop as soon as `groups` reaches 1.
+
+**§17.** (a) `first_true(0, len(xs), lambda i: xs[i] > v) - 1`. (b) `first_true(0, n + 1, lambda i: (i + 1) ** 2 > n)` gives 1,414. (c) It can loop forever. With `low = 0, high = 2` and a test that's true only from index 2, `mid` is 1, then `low = 1`, and `mid` is 1 again, forever.
+
+**§18.** (a) 10. In general it's the number of **inversions**: pairs that are out of order. (b) Stability. On ties, items from the right half would jump ahead. (c) Every split is lopsided, so it's quadratic: about 50 million comparisons, and recursion about 10,000 deep, which crashes Python. (d) `[4],[1] → [1,4]`; `[3],[2] → [2,3]`; then `[1,2,3,4]`.
+
+**§19.** (a) `sorted(xs, key=lambda s: (s[0], int(s[1:])))` gives a2, a10, b9, b10. (b) `key=lambda w: (-len(w), w)`. (c) 21.8, so at least 22. (d) After the ones pass: 21, 11, 12. The tens pass must keep 11 before 12. If it doesn't, you can get 12, 11, 21.
+
+**§20.** (a) `[3,4]`, `[3,4,-7,1,6]`, `[-7,1,6,7]`, `[1,6]`, `[7]`. (b) Extend right, adding to the total. While the total is at least `t`, record the length, then drop the leftmost item. (c) Differences `[1, 1, 0, -1, 1, -1, 0]` (index 7 falls off the end), so the running totals are 1, 2, 2, 1, 2, 1, 1.
+
+**§21.** (a) $2^n$. (b) Keep a stack of `(node, depth)` pairs and track the largest depth seen. (c) Faster: $3T(n/2) + n$ is $O(n^{\log_2 3})$, about $n^{1.585}$.
+
+**§22.** (a) (1, 5), (4, 7), (6, 10): shortest first takes (4, 7) and blocks both others. (b) (0, 100), (1, 2), (3, 4). (c) 10: greedy pays 8 + 1 + 1, but 5 + 5 is better.
+
+**§23.** (a) `ways(n)` = the number of ways to climb exactly `n` stairs = `ways(n-1) + ways(n-2)`. For 10 stairs it's 89. (b) 4 ways: 1×6, 3+1+1+1, 3+3, 4+1+1. With coins outside, each coin type is considered once, in a fixed order, so 3+1 and 1+3 aren't counted separately. (c) 0, 1, 2, 1, 1, 2, 2, 2, 2.
+
+**§24.** (a) 1 and 2. (b) `L(i, j)` = the longest common subsequence of the first `i` and first `j` letters. If the last letters match, it's `L(i-1, j-1) + 1`; otherwise it's `max(L(i-1, j), L(i, j-1))`. (c) Loop upward. The best is 100: two of the (4, 50) item.
+
+**§25.** (a) `[0, 1, 0, 1, 2, 2, 3]`. (b) The last entry is 6 and the length is 9, so the unit is 3 letters: "abc." (It works because 9 is divisible by 3.) (c) Check that the lengths match and that `"cdeab" in "abcde" * 2`. Yes.
+
+**§26.** (a) core, db, ui, app; db and ui can swap. (b) It finalizes dot 1 at 4 before looking at dot 2. The truth is $5 - 3 = 2$. (c) Dots are open cells; lines join neighboring open cells. Use a queue of `(cell, steps)` and mark cells when you add them.
+
+**§27.** (a) From (0, 0) to (1, 1), `blocks` says 2, but one diagonal step does it. Use the larger of the two differences. (b) $(4, 0, 1)$: 0 and 1 were already joined through 2. $(7, 2, 3)$: already joined through 1 and 4. (c) Source → each person → each task they can do → sink, with every capacity 1. A flow of 3 is a full assignment.
+
+**§28.** (a) A constant time keeps arrivals in the same order as departures, so the first bus you can catch is the best. If a later bus could be quicker, it might overtake. (b) About $400{,}000 / 4{,}000 = 100$. (c) Make a separate node for each (stop, line) pair, plus one for the stop itself. Getting off is free and boarding costs two minutes (or the reverse).
+
+**§29.** (a) About $O(V^2 + L \cdot D)$. (b) `min(open_stops, …)` and the `for dep in leg.deps` loop. (c) From A to B, bus 1 leaves at 8:00 and takes 60 minutes; bus 2 leaves at 8:10 and takes 20. If both are stored on one leg, "first departure" arrives at 9:00 instead of 8:30.
+
+**§30.** (a) Run it backward from the target: start at 9:00, follow legs in reverse, and take the *latest* departure that arrives in time. (b) Doubled: still right, but slower, since the guess is weaker (471 stops settled in the median rather than about 328). Halved: faster (142), but no longer guaranteed. On our 200 test trips, 6 came back later than the best. (c) The first value decides the order; the second is the real arrival time, needed to detect stale entries and to continue the search.
+
+**§31.** (a) Once instead of 100,000 times per keystroke. (b) Add: if `i > 1 and j > 1 and a[i-1] == b[j-2] and a[i-2] == b[j-1]`, also consider `d[i-2][j-2] + 1`. Then "quiet" is 1 away and "quick" is still 2. (c) Put the rider just inside the right edge of a square, one stop in the far left corner of the same square, and another just across the right edge.
+
+**§32.** (a) A miss, B miss, A hit, C miss (evicts B), B miss (evicts A). The cache ends with B and C. (b) Cycling through 101 different keys in order: each is evicted just before it's needed again. (c) $1/0.6 \approx 1.67$ times; $1/0.05 = 20$ times.
+
+**§33.** (a) Python would compare the two functions and raise `TypeError`. (b) The dead entries stay until their time comes, holding memory. Rebuild the heap from the live ones when more than half are dead. (c) Take `leg.deps[i:i + n]` from each leg, combine, sort and slice. It's simpler, and just as good when few lines serve the stop.
+
+**§34.** (a) About $400{,}000 / 19 \times 0.75 \approx 16{,}000$. (b) Each insertion or removal shifts a 400,000-entry array, about 60 times over. The legs version shifts lists of about 100. (c) The scan. With no single target A\* has nothing to aim for, while the scan was reading everything anyway.
+
+**§35.** (a) "No" is never wrong. "Yes" can be. (b) About 14.4 bits. (c) Some innocent people would be blocked, and since you can't look inside, nobody could say why. Use the filter only as a first check, and confirm every "yes" against the real list.
+
+**§36.** (a) 25 runs; about 160 MB each. (b) The cache: two threads could relink the list at once and corrupt it. Put one lock around `get`, or give each thread its own planner. (c) Each pass reads and writes all 100 GB. One pass beats five.
+
+**§37.** (a) Coins with small amounts: fast (DP). Map coloring: NP-hard. Longest route without repeats: NP-hard. Matching: fast. (b) $19! / 10^9$ seconds is about 3.9 years. (c) Something like: "I can have a very good route today, and probably prove how close to optimal it is. A guaranteed optimum for 60 stops may well be possible with a solver, but I can't promise when it finishes."
+
+**§38.** (a) A dictionary plus a sorted list (or `SortedDict`). A min-heap of 100 also works if scores only go up and you handle repeats. (b) Two stacks. (c) A Bloom filter. (d) A min-heap of free spots. (e) A list of items plus a dictionary from item to its index. To remove, move the last item into the hole, update its index, then pop. For a random member, use `random.choice` on the list.
+
+**§39.** Brute force looks ahead from each day: $O(n^2)$. The days still waiting always have non-increasing temperatures, so keep them on a stack. For each new day, pop every colder day and record the difference in days, then push today. Each day is pushed and popped at most once, so it's $O(n)$. For `[70, 71, 69, 72]` the answer is `[1, 2, 1, 0]`.
+
+**§40.** Bug: `out=[]` is created once and shared between calls, so results from the last call leak into the next. Slow: `x in b` and `x not in out` are both hidden loops. Fix: `out, seen, want = [], set(), set(b)`, then for each `x` in `a`, append it if it's in `want` and not in `seen`, and add it to `seen`.
